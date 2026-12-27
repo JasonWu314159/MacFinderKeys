@@ -1,0 +1,207 @@
+#include <windows.h>
+#include <objbase.h>
+
+#include "config.h"
+#include "explorer.h"
+#include "hook.h"
+#include "preview.h"
+#include "resource.h"
+#include "tray.h"
+
+namespace {
+
+constexpr const wchar_t* kMainWndClass = L"MacFinderKeys_HiddenMainWnd";
+constexpr const wchar_t* kSingleInstanceMutex = L"Local\\MacFinderKeys_SingleInstance_Mutex";
+constexpr UINT_PTR kTimerExplorerNav = 100;
+
+UINT g_msgTaskbarCreated = 0;
+
+void EnablePerMonitorDpiAwareness() {
+    using SetDpiCtxFn = BOOL(WINAPI*)(DPI_AWARENESS_CONTEXT);
+    auto fn = reinterpret_cast<SetDpiCtxFn>(
+        reinterpret_cast<void*>(
+            GetProcAddress(GetModuleHandleW(L"user32.dll"), "SetProcessDpiAwarenessContext")));
+    if (fn) {
+        fn(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    } else {
+        SetProcessDPIAware();
+    }
+}
+
+LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    if (g_msgTaskbarCreated != 0 && msg == g_msgTaskbarCreated) {
+        AddTrayIcon(hwnd);
+        return 0;
+    }
+
+    switch (msg) {
+        case WM_APP_ACTION: {
+            ExecuteHookAction(static_cast<HookAction>(wParam));
+            return 0;
+        }
+
+        case WM_APP_EXPLORER_NAV: {
+            // Debounce slightly so Explorer updates its selection before we query IShellWindows
+            SetTimer(hwnd, kTimerExplorerNav, 85, nullptr);
+            return 0;
+        }
+
+        case WM_TIMER: {
+            if (wParam == kTimerExplorerNav) {
+                KillTimer(hwnd, kTimerExplorerNav);
+                if (IsQuickLookVisible()) {
+                    ExplorerContext ctx;
+                    if (DetectExplorerFileList(ctx)) {
+                        auto paths = GetSelectedExplorerPaths(ctx);
+                        if (!paths.empty()) {
+                            RefreshQuickLookIfVisible(paths[0], ctx.fgHwnd);
+                        }
+                    }
+                }
+                return 0;
+            }
+            break;
+        }
+
+        case WM_APP_TRAY: {
+            if (lParam == WM_RBUTTONUP || lParam == WM_CONTEXTMENU) {
+                ShowTrayContextMenu(hwnd);
+            } else if (lParam == WM_LBUTTONDBLCLK) {
+                ShowHelpDialog(hwnd);
+            }
+            return 0;
+        }
+
+        case WM_COMMAND: {
+            AppConfig& cfg = GetConfig();
+            switch (LOWORD(wParam)) {
+                case IDM_TOGGLE_ALL:
+                    cfg.enableAll = !cfg.enableAll;
+                    if (!cfg.enableAll) CloseQuickLookPreview();
+                    SaveConfig();
+                    UpdateTrayTooltip(hwnd);
+                    break;
+                case IDM_TOGGLE_QUICKLOOK:
+                    cfg.enableQuickLook = !cfg.enableQuickLook;
+                    if (!cfg.enableQuickLook) CloseQuickLookPreview();
+                    SaveConfig();
+                    break;
+                case IDM_TOGGLE_ENTER_RENAME:
+                    cfg.enableEnterRename = !cfg.enableEnterRename;
+                    SaveConfig();
+                    break;
+                case IDM_TOGGLE_CTRL_OPEN:
+                    cfg.enableCtrlOpen = !cfg.enableCtrlOpen;
+                    SaveConfig();
+                    break;
+                case IDM_TOGGLE_CTRL_UP:
+                    cfg.enableCtrlUp = !cfg.enableCtrlUp;
+                    SaveConfig();
+                    break;
+                case IDM_TOGGLE_CTRL_DELETE:
+                    cfg.enableCtrlBackspaceDelete = !cfg.enableCtrlBackspaceDelete;
+                    SaveConfig();
+                    break;
+                case IDM_TOGGLE_CTRL_INFO:
+                    cfg.enableCtrlInfo = !cfg.enableCtrlInfo;
+                    SaveConfig();
+                    break;
+                case IDM_TOGGLE_CTRL_DUP:
+                    cfg.enableCtrlDuplicate = !cfg.enableCtrlDuplicate;
+                    SaveConfig();
+                    break;
+                case IDM_TOGGLE_CTRL_NAV:
+                    cfg.enableCtrlNavBackForward = !cfg.enableCtrlNavBackForward;
+                    SaveConfig();
+                    break;
+                case IDM_TOGGLE_AUTOSTART:
+                    SetAutoStartEnabled(!IsAutoStartEnabled());
+                    break;
+                case IDM_SHOW_HELP:
+                    ShowHelpDialog(hwnd);
+                    break;
+                case IDM_EXIT:
+                    DestroyWindow(hwnd);
+                    break;
+                default:
+                    break;
+            }
+            return 0;
+        }
+
+        case WM_DESTROY:
+            KillTimer(hwnd, kTimerExplorerNav);
+            UninstallKeyboardHook();
+            ShutdownQuickLook();
+            RemoveTrayIcon(hwnd);
+            PostQuitMessage(0);
+            return 0;
+    }
+
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+} // namespace
+
+int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
+    EnablePerMonitorDpiAwareness();
+
+    // Prevent multiple instances
+    HANDLE hMutex = CreateMutexW(nullptr, TRUE, kSingleInstanceMutex);
+    if (!hMutex || GetLastError() == ERROR_ALREADY_EXISTS) {
+        if (hMutex) CloseHandle(hMutex);
+        MessageBoxW(nullptr,
+                    L"MacFinderKeys 已經在右下角系統匣執行中。\n右鍵點擊系統匣圖示可進行設定或結束程式。",
+                    L"MacFinderKeys", MB_OK | MB_ICONINFORMATION);
+        return 0;
+    }
+
+    HRESULT hrCom = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    LoadConfig();
+    InitQuickLook();
+
+    g_msgTaskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
+
+    WNDCLASSEXW wc = {};
+    wc.cbSize = sizeof(wc);
+    wc.lpfnWndProc = MainWndProc;
+    wc.hInstance = hInstance;
+    wc.lpszClassName = kMainWndClass;
+    RegisterClassExW(&wc);
+
+    HWND mainHwnd = CreateWindowExW(
+        0, kMainWndClass, L"MacFinderKeys",
+        0, 0, 0, 0, 0,
+        nullptr, nullptr, hInstance, nullptr);
+
+    if (!mainHwnd) {
+        ShutdownQuickLook();
+        if (SUCCEEDED(hrCom)) CoUninitialize();
+        CloseHandle(hMutex);
+        return 1;
+    }
+
+    AddTrayIcon(mainHwnd);
+
+    if (!InstallKeyboardHook(mainHwnd)) {
+        MessageBoxW(mainHwnd,
+                    L"無法安裝系統鍵盤掛鉤，請嘗試以一般或系統管理員權限重新執行。",
+                    L"MacFinderKeys 錯誤", MB_OK | MB_ICONERROR);
+        DestroyWindow(mainHwnd);
+    } else {
+        ShowTrayBalloon(
+            mainHwnd,
+            L"MacFinderKeys 已啟動",
+            L"在檔案總管或桌面按 Space 預覽、Enter 改檔名、Ctrl+Backspace 刪除。\n右鍵點擊此圖示可調整設定。");
+    }
+
+    MSG msg = {};
+    while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+
+    if (SUCCEEDED(hrCom)) CoUninitialize();
+    CloseHandle(hMutex);
+    return static_cast<int>(msg.wParam);
+}
