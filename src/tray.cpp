@@ -106,6 +106,7 @@ void ShowTrayContextMenu(HWND hwnd) {
     AppendCheckItem(menu, IDM_TOGGLE_AUTOSTART, L"開機時自動啟動", IsAutoStartEnabled());
     AppendMenuW(menu, MF_STRING, IDM_SHOW_HELP, L"快捷鍵說明...");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, MF_STRING, IDM_UNINSTALL, L"徹底解除安裝 MacFinderKeys...");
     AppendMenuW(menu, MF_STRING, IDM_EXIT, L"結束 MacFinderKeys");
 
     POINT pt = {};

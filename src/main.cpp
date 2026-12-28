@@ -1,5 +1,9 @@
 #include <windows.h>
 #include <objbase.h>
+#include <shellapi.h>
+#include <shlobj.h>
+
+#include <string>
 
 #include "config.h"
 #include "explorer.h"
@@ -26,6 +30,53 @@ void EnablePerMonitorDpiAwareness() {
     } else {
         SetProcessDPIAware();
     }
+}
+
+void RunSelfOrInstallerUninstall(HWND hwnd) {
+    wchar_t exePath[MAX_PATH] = {};
+    GetModuleFileNameW(nullptr, exePath, MAX_PATH);
+    std::wstring selfPath(exePath);
+    std::wstring dir = selfPath;
+    size_t slash = dir.find_last_of(L"\\/");
+    if (slash != std::wstring::npos) {
+        dir = dir.substr(0, slash);
+    }
+
+    // If installed via MacFinderKeys-Setup.exe, delegate to Uninstall.exe
+    std::wstring uninstPath = dir + L"\\Uninstall.exe";
+    if (GetFileAttributesW(uninstPath.c_str()) != INVALID_FILE_ATTRIBUTES) {
+        ShellExecuteW(nullptr, L"open", uninstPath.c_str(), L"--uninstall", dir.c_str(), SW_SHOWNORMAL);
+        return;
+    }
+
+    // Standalone / portable mode: clean everything and self-delete
+    int ans = MessageBoxW(
+        hwnd,
+        L"確定要徹底刪除 MacFinderKeys 嗎？\n\n"
+        L"這將會：\n"
+        L"  • 停止並刪除目前的 MacFinderKeys.exe\n"
+        L"  • 移除開機自動啟動與系統登錄項目\n"
+        L"  • 刪除所有設定檔（%APPDATA%\\MacFinderKeys）",
+        L"徹底解除安裝 MacFinderKeys",
+        MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2);
+    if (ans != IDYES) {
+        return;
+    }
+
+    SetAutoStartEnabled(false);
+    RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\MacFinderKeys");
+
+    wchar_t appData[MAX_PATH] = {};
+    if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_APPDATA, nullptr, SHGFP_TYPE_CURRENT, appData))) {
+        std::wstring cfgDir = std::wstring(appData) + L"\\MacFinderKeys";
+        DeleteFileW((cfgDir + L"\\config.ini").c_str());
+        RemoveDirectoryW(cfgDir.c_str());
+    }
+
+    DestroyWindow(hwnd);
+
+    std::wstring cmd = L"/C ping 127.0.0.1 -n 2 > nul & del /f /q \"" + selfPath + L"\"";
+    ShellExecuteW(nullptr, L"open", L"cmd.exe", cmd.c_str(), nullptr, SW_HIDE);
 }
 
 LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
@@ -119,6 +170,9 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
                     break;
                 case IDM_SHOW_HELP:
                     ShowHelpDialog(hwnd);
+                    break;
+                case IDM_UNINSTALL:
+                    RunSelfOrInstallerUninstall(hwnd);
                     break;
                 case IDM_EXIT:
                     DestroyWindow(hwnd);

@@ -9,3 +9,4 @@
 #define IDC_BTN_INSTALL    304
 #define IDC_BTN_CANCEL     305
 #define IDC_LBL_STATUS     306
+#define IDC_BTN_UNINSTALL  307

@@ -16,7 +16,7 @@ namespace {
 constexpr const wchar_t* kSetupWndClass   = L"MacFinderKeys_SetupWnd";
 constexpr const wchar_t* kAppMainWndClass = L"MacFinderKeys_HiddenMainWnd";
 constexpr const wchar_t* kAppName         = L"MacFinderKeys";
-constexpr const wchar_t* kAppVersion      = L"1.0.0";
+constexpr const wchar_t* kAppVersion      = L"1.0.1";
 constexpr const wchar_t* kRunRegKey       = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 constexpr const wchar_t* kUninstallRegKey = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\MacFinderKeys";
 
@@ -27,8 +27,10 @@ HWND g_chkAutoStart = nullptr;
 HWND g_chkDesktop = nullptr;
 HWND g_chkLaunch = nullptr;
 HWND g_btnInstall = nullptr;
+HWND g_btnUninstall = nullptr;
 HWND g_btnCancel = nullptr;
 HWND g_lblStatus = nullptr;
+bool g_isAlreadyInstalled = false;
 
 int ScaleDpi(int px, HWND hwnd) {
     UINT dpi = 96;
@@ -92,7 +94,7 @@ void StopRunningApp() {
     DWORD pid = 0;
     GetWindowThreadProcessId(hRunning, &pid);
 
-    // Ask the running instance to shut down cleanly via its Exit command
+    // Ask the running instance to shut down cleanly via its Exit command (compatible with v1.0.0+)
     PostMessageW(hRunning, WM_COMMAND, 1012 /* IDM_EXIT */, 0);
 
     if (pid != 0) {
@@ -214,10 +216,14 @@ void SetAutoStart(const std::wstring& appExePath, bool enable) {
 int RunUninstall(HWND parentHwnd) {
     int ans = MessageBoxW(
         parentHwnd,
-        L"確定要從這台電腦解除安裝 MacFinderKeys 嗎？\n\n"
-        L"這會移除主程式、捷徑與開機自動啟動設定。",
-        L"解除安裝 MacFinderKeys",
-        MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2);
+        L"確定要從這台電腦徹底刪除 MacFinderKeys 嗎？\n\n"
+        L"將會完整清除以下所有項目：\n"
+        L"  • 主程式與安裝資料夾（%LOCALAPPDATA%\\Programs\\MacFinderKeys）\n"
+        L"  • 所有個人設定檔（%APPDATA%\\MacFinderKeys）\n"
+        L"  • 開始功能表與桌面捷徑\n"
+        L"  • 開機自動啟動與 Windows 應用程式登錄項目",
+        L"徹底解除安裝 MacFinderKeys",
+        MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2);
     if (ans != IDYES) {
         return 0;
     }
@@ -242,6 +248,14 @@ int RunUninstall(HWND parentHwnd) {
         DeleteFileW(deskLnk.c_str());
     }
 
+    // Remove user config folder (%APPDATA%\MacFinderKeys)
+    std::wstring appData = GetFolder(CSIDL_APPDATA);
+    if (!appData.empty()) {
+        std::wstring cfgDir = appData + L"\\MacFinderKeys";
+        DeleteFileW((cfgDir + L"\\config.ini").c_str());
+        RemoveDirectoryW(cfgDir.c_str());
+    }
+
     // Remove main exe
     std::wstring installDir = GetInstallDir();
     if (!installDir.empty()) {
@@ -250,7 +264,7 @@ int RunUninstall(HWND parentHwnd) {
 
     MessageBoxW(
         parentHwnd,
-        L"MacFinderKeys 已成功解除安裝。",
+        L"MacFinderKeys 及所有設定檔與系統登錄項目已徹底刪除！",
         L"解除安裝完成",
         MB_OK | MB_ICONINFORMATION);
 
@@ -259,7 +273,7 @@ int RunUninstall(HWND parentHwnd) {
         std::wstring cmd = L"/C ping 127.0.0.1 -n 2 > nul & rd /s /q \"" + installDir + L"\"";
         ShellExecuteW(nullptr, L"open", L"cmd.exe", cmd.c_str(), nullptr, SW_HIDE);
     }
-    return 0;
+    return 1;
 }
 
 bool PerformInstall(HWND hwnd, bool autoStart, bool desktopShortcut, bool launchAfter, std::wstring& errMsg) {
@@ -381,21 +395,33 @@ LRESULT CALLBACK SetupWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
                 reinterpret_cast<HMENU>(IDC_LBL_STATUS), GetModuleHandleW(nullptr), nullptr);
             SendMessageW(g_lblStatus, WM_SETFONT, reinterpret_cast<WPARAM>(g_smallFont), FALSE);
 
-            int btnW = ScaleDpi(108, hwnd);
+            int btnW = ScaleDpi(96, hwnd);
             int btnH = ScaleDpi(34, hwnd);
             int btnY = ScaleDpi(316, hwnd);
+
+            std::wstring existingExe = GetInstallDir() + L"\\MacFinderKeys.exe";
+            g_isAlreadyInstalled = (GetFileAttributesW(existingExe.c_str()) != INVALID_FILE_ATTRIBUTES);
+
+            if (g_isAlreadyInstalled) {
+                g_btnUninstall = CreateWindowExW(
+                    0, L"BUTTON", L"徹底移除",
+                    WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+                    x, btnY, ScaleDpi(108, hwnd), btnH, hwnd,
+                    reinterpret_cast<HMENU>(IDC_BTN_UNINSTALL), GetModuleHandleW(nullptr), nullptr);
+                SendMessageW(g_btnUninstall, WM_SETFONT, reinterpret_cast<WPARAM>(g_bodyFont), FALSE);
+            }
 
             g_btnCancel = CreateWindowExW(
                 0, L"BUTTON", L"取消",
                 WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
-                ScaleDpi(480 - 28 - 108, hwnd), btnY, btnW, btnH, hwnd,
+                ScaleDpi(480 - 28 - 96, hwnd), btnY, btnW, btnH, hwnd,
                 reinterpret_cast<HMENU>(IDC_BTN_CANCEL), GetModuleHandleW(nullptr), nullptr);
             SendMessageW(g_btnCancel, WM_SETFONT, reinterpret_cast<WPARAM>(g_bodyFont), FALSE);
 
             g_btnInstall = CreateWindowExW(
-                0, L"BUTTON", L"開始安裝",
+                0, L"BUTTON", g_isAlreadyInstalled ? L"重新安裝 / 更新" : L"開始安裝",
                 WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON,
-                ScaleDpi(480 - 28 - 108 - 12 - 120, hwnd), btnY, ScaleDpi(120, hwnd), btnH, hwnd,
+                ScaleDpi(480 - 28 - 96 - 10 - 132, hwnd), btnY, ScaleDpi(132, hwnd), btnH, hwnd,
                 reinterpret_cast<HMENU>(IDC_BTN_INSTALL), GetModuleHandleW(nullptr), nullptr);
             SendMessageW(g_btnInstall, WM_SETFONT, reinterpret_cast<WPARAM>(g_bodyFont), FALSE);
             return 0;
@@ -433,7 +459,7 @@ LRESULT CALLBACK SetupWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             HFONT oldF = static_cast<HFONT>(SelectObject(hdc, g_titleFont));
             SetTextColor(hdc, RGB(255, 255, 255));
             RECT titleRc = { textX, ScaleDpi(18, hwnd), client.right - ScaleDpi(20, hwnd), ScaleDpi(50, hwnd) };
-            DrawTextW(hdc, L"MacFinderKeys v1.0.0", -1, &titleRc, DT_LEFT | DT_SINGLELINE);
+            DrawTextW(hdc, L"MacFinderKeys v1.0.1", -1, &titleRc, DT_LEFT | DT_SINGLELINE);
 
             SelectObject(hdc, g_bodyFont);
             SetTextColor(hdc, RGB(224, 240, 255));
@@ -478,9 +504,16 @@ LRESULT CALLBACK SetupWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
                 DestroyWindow(hwnd);
                 return 0;
             }
+            if (id == IDC_BTN_UNINSTALL) {
+                if (RunUninstall(hwnd) != 0) {
+                    DestroyWindow(hwnd);
+                }
+                return 0;
+            }
             if (id == IDC_BTN_INSTALL) {
                 EnableWindow(g_btnInstall, FALSE);
                 EnableWindow(g_btnCancel, FALSE);
+                if (g_btnUninstall) EnableWindow(g_btnUninstall, FALSE);
 
                 bool autoStart = (SendMessageW(g_chkAutoStart, BM_GETCHECK, 0, 0) == BST_CHECKED);
                 bool desktop = (SendMessageW(g_chkDesktop, BM_GETCHECK, 0, 0) == BST_CHECKED);
@@ -501,6 +534,7 @@ LRESULT CALLBACK SetupWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
                     MessageBoxW(hwnd, errMsg.c_str(), L"安裝失敗", MB_OK | MB_ICONERROR);
                     EnableWindow(g_btnInstall, TRUE);
                     EnableWindow(g_btnCancel, TRUE);
+                    if (g_btnUninstall) EnableWindow(g_btnUninstall, TRUE);
                 }
                 return 0;
             }
