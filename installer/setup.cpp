@@ -10,13 +10,14 @@
 #include <vector>
 
 #include "setup_resource.h"
+#include "../src/version.h"
 
 namespace {
 
 constexpr const wchar_t* kSetupWndClass   = L"MacFinderKeys_SetupWnd";
 constexpr const wchar_t* kAppMainWndClass = L"MacFinderKeys_HiddenMainWnd";
 constexpr const wchar_t* kAppName         = L"MacFinderKeys";
-constexpr const wchar_t* kAppVersion      = L"1.0.1";
+constexpr const wchar_t* kAppVersion      = APP_VERSION_WSTR;
 constexpr const wchar_t* kRunRegKey       = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 constexpr const wchar_t* kUninstallRegKey = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\MacFinderKeys";
 
@@ -459,7 +460,7 @@ LRESULT CALLBACK SetupWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             HFONT oldF = static_cast<HFONT>(SelectObject(hdc, g_titleFont));
             SetTextColor(hdc, RGB(255, 255, 255));
             RECT titleRc = { textX, ScaleDpi(18, hwnd), client.right - ScaleDpi(20, hwnd), ScaleDpi(50, hwnd) };
-            DrawTextW(hdc, L"MacFinderKeys v1.0.1", -1, &titleRc, DT_LEFT | DT_SINGLELINE);
+            DrawTextW(hdc, L"MacFinderKeys v" APP_VERSION_WSTR, -1, &titleRc, DT_LEFT | DT_SINGLELINE);
 
             SelectObject(hdc, g_bodyFont);
             SetTextColor(hdc, RGB(224, 240, 255));

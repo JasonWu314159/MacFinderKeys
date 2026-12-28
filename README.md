@@ -32,7 +32,7 @@
 - **Windows 設定** →「應用程式 → 已安裝的應用程式 → MacFinderKeys → 解除安裝」
 - 重新執行 **`MacFinderKeys-Setup.exe`** → 點擊左下角「**徹底移除**」按鈕
 
-> **系統匣設定**：右鍵點擊右下角系統匣圖示，可一鍵暫停 / 啟用、個別開關每一組快捷鍵、切換開機自動啟動或查看說明。設定檔儲存在 `%APPDATA%\MacFinderKeys\config.ini`。  
+> **系統匣設定**：右鍵點擊右下角系統匣圖示，可一鍵暫停 / 啟用、個別開關每一組快捷鍵、切換開機自動啟動、**檢查更新**（自動下載新版安裝程式升級）或查看說明。設定檔儲存在 `%APPDATA%\MacFinderKeys\config.ini`。  
 > **首次執行提示**：由於為個人編譯的未簽章執行檔，Windows SmartScreen 可能會顯示「已保護您的電腦」，點選「**其他資訊 → 仍要執行**」即可。
 
 ---
@@ -77,7 +77,9 @@
 │   ├── explorer.cpp/h  # Win10/11（含多分頁）檔案總管與桌面選取項目查詢、副本建立
 │   ├── preview.cpp/h   # 暗色 Quick Look 預覽視窗（WIC / GDI+ / IPreviewHandler / MCI）
 │   ├── tray.cpp/h      # 系統匣圖示、右鍵選單與說明視窗
+│   ├── updater.cpp/h   # WinHTTP 非同步檢查 GitHub 更新與自動下載安裝程式
 │   ├── config.cpp/h    # INI 設定讀寫與 Windows 開機自動啟動（HKCU Run）
+│   ├── version.h       # 版本號與 GitHub 儲存庫常數
 │   └── resource.h      # 資源與視窗訊息 ID 定義
 ├── installer/
 │   ├── setup.cpp       # 原生 Windows 安裝精靈與內建解除安裝程式

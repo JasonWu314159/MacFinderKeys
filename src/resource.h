@@ -21,6 +21,7 @@
 #define IDM_SHOW_HELP            1011
 #define IDM_EXIT                 1012
 #define IDM_UNINSTALL            1013
+#define IDM_CHECK_UPDATE         1014
 
 // Preview window control IDs
 #define IDC_PREVIEW_OPEN_BTN     2001

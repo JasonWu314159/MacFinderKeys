@@ -1,6 +1,7 @@
 #include "tray.h"
 #include "config.h"
 #include "resource.h"
+#include "version.h"
 
 #include <shellapi.h>
 #include <string>
@@ -38,7 +39,8 @@ bool AddTrayIcon(HWND hwnd) {
 
     const AppConfig& cfg = GetConfig();
     wcsncpy(g_nid.szTip,
-            cfg.enableAll ? L"MacFinderKeys（執行中）" : L"MacFinderKeys（已暫停）",
+            cfg.enableAll ? L"MacFinderKeys v" APP_VERSION_WSTR L"（執行中）"
+                          : L"MacFinderKeys v" APP_VERSION_WSTR L"（已暫停）",
             ARRAYSIZE(g_nid.szTip) - 1);
 
     g_trayAdded = (Shell_NotifyIconW(NIM_ADD, &g_nid) != FALSE);
@@ -51,7 +53,8 @@ void UpdateTrayTooltip(HWND hwnd) {
     g_nid.uFlags = NIF_TIP;
     const AppConfig& cfg = GetConfig();
     wcsncpy(g_nid.szTip,
-            cfg.enableAll ? L"MacFinderKeys（執行中）" : L"MacFinderKeys（已暫停）",
+            cfg.enableAll ? L"MacFinderKeys v" APP_VERSION_WSTR L"（執行中）"
+                          : L"MacFinderKeys v" APP_VERSION_WSTR L"（已暫停）",
             ARRAYSIZE(g_nid.szTip) - 1);
     Shell_NotifyIconW(NIM_MODIFY, &g_nid);
 }
@@ -105,6 +108,7 @@ void ShowTrayContextMenu(HWND hwnd) {
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendCheckItem(menu, IDM_TOGGLE_AUTOSTART, L"開機時自動啟動", IsAutoStartEnabled());
     AppendMenuW(menu, MF_STRING, IDM_SHOW_HELP, L"快捷鍵說明...");
+    AppendMenuW(menu, MF_STRING, IDM_CHECK_UPDATE, L"檢查更新... (v" APP_VERSION_WSTR L")");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, IDM_UNINSTALL, L"徹底解除安裝 MacFinderKeys...");
     AppendMenuW(menu, MF_STRING, IDM_EXIT, L"結束 MacFinderKeys");
@@ -120,7 +124,7 @@ void ShowTrayContextMenu(HWND hwnd) {
 
 void ShowHelpDialog(HWND parentHwnd) {
     const wchar_t* msg =
-        L"MacFinderKeys — 在 Windows 檔案總管與桌面使用 macOS 風格操作\n\n"
+        L"MacFinderKeys v" APP_VERSION_WSTR L" — 在 Windows 檔案總管與桌面使用 macOS 風格操作\n\n"
         L"【檔案操作快捷鍵】（僅於檔案總管與桌面檔案清單生效，不影響文字輸入）\n"
         L"  • Space                  快速預覽檔案 / 資料夾（再按 Space 或 Esc 關閉）\n"
         L"  • Enter                  重新命名檔案（改名時按 Enter 正常確認）\n"

@@ -11,6 +11,7 @@
 #include "preview.h"
 #include "resource.h"
 #include "tray.h"
+#include "updater.h"
 
 namespace {
 
@@ -170,6 +171,9 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
                     break;
                 case IDM_SHOW_HELP:
                     ShowHelpDialog(hwnd);
+                    break;
+                case IDM_CHECK_UPDATE:
+                    CheckForUpdatesAsync(hwnd);
                     break;
                 case IDM_UNINSTALL:
                     RunSelfOrInstallerUninstall(hwnd);
