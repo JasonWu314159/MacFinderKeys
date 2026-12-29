@@ -246,9 +246,93 @@ std::vector<std::wstring> GetSelectedExplorerPaths(const ExplorerContext& ctx) {
     return paths;
 }
 
+bool RecycleExplorerFiles(const std::vector<std::wstring>& paths, HWND ownerHwnd) {
+    if (paths.empty()) return false;
+
+    IFileOperation* pOp = nullptr;
+    HRESULT hr = CoCreateInstance(CLSID_FileOperation, nullptr, CLSCTX_ALL,
+                                  IID_IFileOperation, reinterpret_cast<void**>(&pOp));
+    if (FAILED(hr) || !pOp) {
+        return false;
+    }
+
+    pOp->SetOwnerWindow(ownerHwnd);
+    pOp->SetOperationFlags(FOF_ALLOWUNDO | FOFX_ADDUNDORECORD | FOFX_RECYCLEONDELETE);
+
+    size_t queued = 0;
+    for (const auto& path : paths) {
+        IShellItem* pItem = nullptr;
+        if (SUCCEEDED(SHCreateItemFromParsingName(path.c_str(), nullptr,
+                                                  IID_IShellItem, reinterpret_cast<void**>(&pItem))) && pItem) {
+            if (SUCCEEDED(pOp->DeleteItem(pItem, nullptr))) {
+                ++queued;
+            }
+            pItem->Release();
+        }
+    }
+
+    bool handled = false;
+    if (queued > 0) {
+        hr = pOp->PerformOperations();
+        BOOL aborted = FALSE;
+        pOp->GetAnyOperationsAborted(&aborted);
+        // Treat both success and user-canceled confirmation as handled so we never fall back to a second delete.
+        handled = SUCCEEDED(hr) || (aborted != FALSE);
+    }
+
+    pOp->Release();
+    return handled;
+}
+
 bool DuplicateExplorerFiles(const std::vector<std::wstring>& paths, HWND ownerHwnd) {
     if (paths.empty()) return false;
 
+    // Prefer modern IFileOperation with FOFX_ADDUNDORECORD so a multi-file duplicate
+    // registers as a single atomic Ctrl+Z undo record on Windows 10/11 File Explorer.
+    IFileOperation* pOp = nullptr;
+    HRESULT hr = CoCreateInstance(CLSID_FileOperation, nullptr, CLSCTX_ALL,
+                                  IID_IFileOperation, reinterpret_cast<void**>(&pOp));
+    if (SUCCEEDED(hr) && pOp) {
+        pOp->SetOwnerWindow(ownerHwnd);
+        pOp->SetOperationFlags(FOF_ALLOWUNDO | FOFX_ADDUNDORECORD | FOF_RENAMEONCOLLISION | FOF_NOCONFIRMMKDIR);
+
+        size_t queued = 0;
+        for (const auto& src : paths) {
+            size_t slash = src.find_last_of(L"\\/");
+            if (slash == std::wstring::npos || slash == 0) continue;
+
+            std::wstring parentDir = src.substr(0, slash);
+            if (parentDir.size() == 2 && parentDir[1] == L':') {
+                parentDir += L"\\";
+            }
+
+            IShellItem* pSrc = nullptr;
+            IShellItem* pDstDir = nullptr;
+            if (SUCCEEDED(SHCreateItemFromParsingName(src.c_str(), nullptr,
+                                                      IID_IShellItem, reinterpret_cast<void**>(&pSrc))) && pSrc) {
+                if (SUCCEEDED(SHCreateItemFromParsingName(parentDir.c_str(), nullptr,
+                                                          IID_IShellItem, reinterpret_cast<void**>(&pDstDir))) && pDstDir) {
+                    if (SUCCEEDED(pOp->CopyItem(pSrc, pDstDir, nullptr, nullptr))) {
+                        ++queued;
+                    }
+                    pDstDir->Release();
+                }
+                pSrc->Release();
+            }
+        }
+
+        bool ok = false;
+        if (queued > 0) {
+            hr = pOp->PerformOperations();
+            BOOL aborted = FALSE;
+            pOp->GetAnyOperationsAborted(&aborted);
+            ok = SUCCEEDED(hr) && (aborted == FALSE);
+        }
+        pOp->Release();
+        return ok;
+    }
+
+    // Legacy fallback only if CLSID_FileOperation could not be created
     bool anySucceeded = false;
     for (const auto& src : paths) {
         size_t slash = src.find_last_of(L"\\/");
@@ -259,7 +343,6 @@ bool DuplicateExplorerFiles(const std::vector<std::wstring>& paths, HWND ownerHw
             parentDir += L"\\";
         }
 
-        // SHFileOperationW requires double-null-terminated strings
         std::wstring fromBuf = src;
         fromBuf.push_back(L'\0');
         fromBuf.push_back(L'\0');

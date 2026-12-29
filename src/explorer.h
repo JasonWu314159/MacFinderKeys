@@ -20,5 +20,9 @@ bool DetectExplorerFileList(ExplorerContext& ctx);
 // Supports Windows 10, Windows 11 multi-tab File Explorer, and Windows Desktop.
 std::vector<std::wstring> GetSelectedExplorerPaths(const ExplorerContext& ctx);
 
+// Moves selected files/folders to the Recycle Bin using IFileOperation with
+// FOFX_ADDUNDORECORD | FOFX_RECYCLEONDELETE so Explorer Ctrl+Z reliably undoes the delete.
+bool RecycleExplorerFiles(const std::vector<std::wstring>& paths, HWND ownerHwnd);
+
 // Duplicate selected files/folders in-place without clobbering the clipboard.
 bool DuplicateExplorerFiles(const std::vector<std::wstring>& paths, HWND ownerHwnd);

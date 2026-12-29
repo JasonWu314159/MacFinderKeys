@@ -89,11 +89,19 @@ void SendShortcutReleasingCtrl(WORD modVk, WORD targetVk) {
         seq.push_back(MakeKeyInput(modVk, true, IsExtendedKey(modVk)));
     }
 
-    // Restore Ctrl only if the physical key is still held down
-    if (hadLCtrl && g_lctrlDown.load()) seq.push_back(MakeKeyInput(VK_LCONTROL, false, false));
-    if (hadRCtrl && g_rctrlDown.load()) seq.push_back(MakeKeyInput(VK_RCONTROL, false, true));
-
+    // Send Ctrl release + target shortcut first so Explorer observes Ctrl cleanly up
     SendInput(static_cast<UINT>(seq.size()), seq.data(), sizeof(INPUT));
+
+    if (hadLCtrl || hadRCtrl) {
+        Sleep(12);
+        std::vector<INPUT> restore;
+        restore.reserve(2);
+        if (hadLCtrl && g_lctrlDown.load()) restore.push_back(MakeKeyInput(VK_LCONTROL, false, false));
+        if (hadRCtrl && g_rctrlDown.load()) restore.push_back(MakeKeyInput(VK_RCONTROL, false, true));
+        if (!restore.empty()) {
+            SendInput(static_cast<UINT>(restore.size()), restore.data(), sizeof(INPUT));
+        }
+    }
 }
 
 void UpdateModifierState(DWORD vk, bool isDown) {
@@ -290,6 +298,14 @@ void ExecuteHookAction(HookAction action) {
             break;
         }
         case HookAction::CtrlDelete: {
+            ExplorerContext ctx;
+            if (DetectExplorerFileList(ctx)) {
+                auto paths = GetSelectedExplorerPaths(ctx);
+                if (!paths.empty() && RecycleExplorerFiles(paths, ctx.fgHwnd)) {
+                    break;
+                }
+            }
+            // Fallback for virtual shell folders (e.g. inside ZIP/MTP) where filesystem paths aren't exposed
             SendShortcutReleasingCtrl(0, VK_DELETE);
             break;
         }
