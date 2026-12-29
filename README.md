@@ -16,21 +16,18 @@
 
 ## 下載與安裝
 
-前往 **[Releases 最新版本](https://github.com/JasonWu314159/MacFinderKeys/releases/latest)** 下載：
+前往 **[Releases 最新版本](https://github.com/JasonWu314159/MacFinderKeys/releases/latest)** 下載 Windows x64 安裝包：
 
-### 方式一：Windows 安裝程式（推薦）
-1. 下載並執行 **`MacFinderKeys-Setup.exe`**。
-2. 依精靈選擇是否勾選「開機時自動啟動」與「建立桌面捷徑」，點擊**開始安裝**即可完成。
-3. 安裝後程式會常駐於右下角**系統匣（System Tray）**，日後可從 Windows **設定 → 應用程式 → 已安裝的應用程式**或開始功能表隨時解除安裝。
+1. 下載並執行 **`MacFinderKeys-Setup-x64.exe`**（適用 Windows 10 / 11 64 位元）。
+2. 依安裝精靈點擊**開始安裝**即可自動建立桌面與開始功能表捷徑（開機自動啟動預設關閉，可於安裝時或系統匣選單中自行開啟）。
+3. 安裝完成後，原本下載的 `MacFinderKeys-Setup-x64.exe` 可直接刪除；程式會常駐於右下角**系統匣（System Tray）**。
 
-### 方式二：免安裝綠色版
-- 直接下載 **`MacFinderKeys.exe`** 放至任意資料夾點兩下即可執行。
-
-### 徹底解除安裝
-隨時可透過以下任一種方式一鍵徹底移除（完整清除主程式、`%APPDATA%\MacFinderKeys` 設定檔、捷徑、開機啟動與系統登錄項目）：
-- **系統匣右鍵選單** → 點擊「**徹底解除安裝 MacFinderKeys...**」（安裝版與綠色版皆適用）
-- **Windows 設定** →「應用程式 → 已安裝的應用程式 → MacFinderKeys → 解除安裝」
-- 重新執行 **`MacFinderKeys-Setup.exe`** → 點擊左下角「**徹底移除**」按鈕
+### 更新與解除安裝
+- **更新**：直接於系統匣右鍵選單點擊「**檢查更新...**」，或下載新版 `MacFinderKeys-Setup-x64.exe` 覆蓋安裝即可（個人設定自動保留）。
+- **解除安裝**（任選一種方式，解除安裝時可選擇保留個人設定或完整清除資料）：
+  - **系統匣右鍵選單** → 點擊「**徹底解除安裝 MacFinderKeys...**」
+  - **Windows 設定** →「應用程式 → 已安裝的應用程式 → MacFinderKeys → 解除安裝」
+  - 重新執行 **`MacFinderKeys-Setup-x64.exe`** → 點擊左下角「**徹底移除**」按鈕
 
 > **系統匣設定**：右鍵點擊右下角系統匣圖示，可一鍵暫停 / 啟用、個別開關每一組快捷鍵、切換開機自動啟動、**檢查更新**（自動下載新版安裝程式升級）或查看說明。設定檔儲存在 `%APPDATA%\MacFinderKeys\config.ini`。  
 > **首次執行提示**：由於為個人編譯的未簽章執行檔，Windows SmartScreen 可能會顯示「已保護您的電腦」，點選「**其他資訊 → 仍要執行**」即可。
@@ -58,6 +55,10 @@
 
 暗色模式浮動預覽視窗（支援 Windows 11 圓角與深色標題列），自動為不同檔案選擇最佳預覽方式：
 
+- **2D / 3D CAD 圖面與模型互動預覽**：支援 **STL（Binary / ASCII）**、**STEP / STP（ISO 10303-21 AP203 / AP214 / AP242）**、**DXF（2D 自動俯視 / 3D 等角視角，支援 LINE / CIRCLE / ARC / LWPOLYLINE / POLYLINE / SPLINE / ELLIPSE / 3DFACE）** 與 **OBJ**，內建原生 OpenGL 檢視器，支援左鍵旋轉、右鍵平移、滾輪縮放、雙擊重置視角、`W` 切換實體／邊線／線框，並顯示外框尺寸與幾何數
+- **AutoCAD / Inventor / SolidWorks CAD 檔**：支援 **DWG（R13–AutoCAD 2026 版本辨識與內嵌 PNG/BMP/WMF 縮圖）**、**IPT / IAM / IDW / IPN** 與 **SLDPRT / SLDASM / SLDDRW**（OLE 內嵌縮圖與 **iProperties 工程屬性**：料號、材質、描述、專案、設計者、版本等），免安裝 CAD 軟體也能預覽；若本機已安裝 CAD 軟體則自動優先取用更高畫質的系統預覽
+- **影片內嵌播放**：支援 **MP4 / M4V / MOV / MKV / WMV / AVI / WebM**，透過 Windows 原生 Media Foundation 直接於預覽視窗內硬體加速播放，支援點擊畫面暫停/播放與靜音切換
+- **ZIP 壓縮檔內容預覽**：支援 **ZIP / CBZ / JAR / NUPKG**（含 ZIP64），直接讀取中央目錄秒開檢視內部檔案清單、解壓大小與壓縮率
 - **圖片**：PNG、JPG、JPEG、GIF、BMP、TIFF、ICO、WebP、HEIC、AVIF 等（透過 Windows WIC 解碼與 GDI+ 高畫質縮放，透明圖附暗色棋盤格背景，狀態列顯示像素尺寸）
 - **純文字與程式碼**：自動偵測 UTF-8 / UTF-16 LE / UTF-16 BE / ANSI 編碼、支援 LF / CRLF 換行，暗色等寬字體且可直接選取複製
 - **PDF 與 Office 文件**：透過 Windows 原生 `IPreviewHandler`（唯讀串流載入，不鎖定檔案）直接預覽 PDF、Word、Excel、PowerPoint、RTF 等
@@ -76,6 +77,11 @@
 │   ├── hook.cpp/h      # WH_KEYBOARD_LL 全域低階鍵盤掛鉤與安全按鍵轉譯
 │   ├── explorer.cpp/h  # Win10/11（含多分頁）檔案總管與桌面選取項目查詢、副本建立
 │   ├── preview.cpp/h   # 暗色 Quick Look 預覽視窗（WIC / GDI+ / IPreviewHandler / MCI）
+│   ├── cad_parser.cpp/h # STL / OBJ / STEP / DXF 2D & 3D 幾何解析器
+│   ├── cad_viewer.cpp/h # 原生 OpenGL 互動式 2D / 3D CAD 預覽視窗
+│   ├── cad_ole.cpp/h   # DWG / Inventor (IPT/IAM) / SolidWorks 內嵌縮圖與屬性解析器
+│   ├── zip_preview.cpp/h # ZIP / ZIP64 中央目錄秒速內容清單解析器
+│   ├── video_player.cpp/h # Windows Media Foundation 內嵌影片播放器
 │   ├── tray.cpp/h      # 系統匣圖示、右鍵選單與說明視窗
 │   ├── updater.cpp/h   # WinHTTP 非同步檢查 GitHub 更新與自動下載安裝程式
 │   ├── config.cpp/h    # INI 設定讀寫與 Windows 開機自動啟動（HKCU Run）
@@ -112,9 +118,9 @@ sudo apt-get install g++-mingw-w64-x86-64 binutils-mingw-w64-x86-64
 make clean && make
 ```
 
-編譯完成後會同時產出：
-- `dist/MacFinderKeys-Setup.exe`（Windows 安裝程式）
-- `dist/MacFinderKeys.exe`（免安裝綠色版）
+編譯完成後會產出：
+- `dist/MacFinderKeys-Setup-x64.exe`（Windows x64 安裝程式）
+- `dist/MacFinderKeys.exe`（主程式執行檔，已內嵌於安裝程式中）
 
 ---
 

@@ -1,6 +1,11 @@
 #include "preview.h"
+#include "cad_ole.h"
+#include "cad_parser.h"
+#include "cad_viewer.h"
 #include "hook.h"
 #include "resource.h"
+#include "video_player.h"
+#include "zip_preview.h"
 
 #include <algorithm>
 #include <cwctype>
@@ -34,6 +39,8 @@ enum class PreviewMode {
     Image,
     Text,
     Folder,
+    Cad3D,
+    Video,
     ShellHandler,
     InfoCard
 };
@@ -42,8 +49,13 @@ struct PreviewState {
     HWND hwnd = nullptr;
     HWND hostHwnd = nullptr;
     HWND editHwnd = nullptr;
+    HWND cadViewerHwnd = nullptr;
+    HWND videoHostHwnd = nullptr;
     HWND openBtn = nullptr;
     HWND audioBtn = nullptr;
+    HWND cadModeBtn = nullptr;
+    HWND videoPlayBtn = nullptr;
+    HWND videoMuteBtn = nullptr;
     HWND lastExplorerHwnd = nullptr;
 
     HBRUSH darkBgBrush = nullptr;
@@ -59,6 +71,7 @@ struct PreviewState {
     std::wstring modifiedStr;
     std::wstring createdStr;
     std::wstring sizeStr;
+    std::wstring cadExtraDetails;
 
     // Image / Thumbnail buffer (32-bit PARGB)
     std::vector<BYTE> imgPixels;
@@ -159,6 +172,87 @@ bool IsAudioExtension(const std::wstring& ext) {
     return false;
 }
 
+bool IsCad3DExtension(const std::wstring& ext) {
+    return ext == L".stl" || ext == L".obj" || ext == L".step" || ext == L".stp" || ext == L".dxf";
+}
+
+bool IsCadOleExtension(const std::wstring& ext) {
+    return ext == L".ipt" || ext == L".iam" || ext == L".idw" || ext == L".ipn" ||
+           ext == L".sldprt" || ext == L".sldasm" || ext == L".slddrw";
+}
+
+bool IsDwgExtension(const std::wstring& ext) {
+    return ext == L".dwg";
+}
+
+bool IsZipExtension(const std::wstring& ext) {
+    return ext == L".zip" || ext == L".cbz" || ext == L".jar" || ext == L".nupkg";
+}
+
+bool IsVideoExtension(const std::wstring& ext) {
+    static const wchar_t* kExts[] = {
+        L".mp4", L".m4v", L".mov", L".mkv", L".wmv", L".avi", L".webm"
+    };
+    for (const auto* e : kExts) {
+        if (ext == e) return true;
+    }
+    return false;
+}
+
+std::wstring ZipNameToWide(const std::string& s, bool isUtf8) {
+    if (s.empty()) return L"";
+    UINT cp = isUtf8 ? CP_UTF8 : CP_ACP;
+    int n = MultiByteToWideChar(cp, isUtf8 ? MB_ERR_INVALID_CHARS : 0,
+                                s.data(), static_cast<int>(s.size()), nullptr, 0);
+    if (n <= 0 && isUtf8) {
+        cp = CP_ACP;
+        n = MultiByteToWideChar(CP_ACP, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
+    }
+    if (n <= 0) return L"";
+    std::wstring out(static_cast<size_t>(n), L'\0');
+    MultiByteToWideChar(cp, 0, s.data(), static_cast<int>(s.size()), &out[0], n);
+    return out;
+}
+
+std::wstring Utf8StrToWide(const std::string& s) {
+    if (s.empty()) return L"";
+    int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
+    if (n <= 0) return L"";
+    std::wstring out(static_cast<size_t>(n), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), &out[0], n);
+    return out;
+}
+
+bool ReadFileBytesCapped(const std::wstring& path, size_t maxBytes, std::vector<unsigned char>& outBuf) {
+    outBuf.clear();
+    HANDLE hFile = CreateFileW(path.c_str(), GENERIC_READ,
+                               FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                               nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (hFile == INVALID_HANDLE_VALUE) return false;
+
+    LARGE_INTEGER li = {};
+    if (!GetFileSizeEx(hFile, &li) || li.QuadPart <= 0 || static_cast<unsigned long long>(li.QuadPart) > maxBytes) {
+        CloseHandle(hFile);
+        return false;
+    }
+
+    size_t toRead = static_cast<size_t>(li.QuadPart);
+    outBuf.resize(toRead);
+    size_t offset = 0;
+    while (offset < toRead) {
+        DWORD chunk = static_cast<DWORD>(std::min<size_t>(toRead - offset, 4 * 1024 * 1024));
+        DWORD read = 0;
+        if (!ReadFile(hFile, outBuf.data() + offset, chunk, &read, nullptr) || read == 0) {
+            CloseHandle(hFile);
+            outBuf.clear();
+            return false;
+        }
+        offset += read;
+    }
+    CloseHandle(hFile);
+    return true;
+}
+
 bool IsTextExtension(const std::wstring& ext, const std::wstring& baseName) {
     static const wchar_t* kExts[] = {
         L".txt", L".md", L".markdown", L".json", L".jsonc", L".xml", L".yaml", L".yml",
@@ -194,6 +288,7 @@ void StopAudio() {
 
 void ClearPreviewContent() {
     StopAudio();
+    StopEmbeddedVideo();
     g_ql.isAudioFile = false;
 
     if (g_ql.shellHandler) {
@@ -210,6 +305,7 @@ void ClearPreviewContent() {
     g_ql.imgWidth = 0;
     g_ql.imgHeight = 0;
     g_ql.imgIsThumb = false;
+    g_ql.cadExtraDetails.clear();
 
     if (g_ql.editHwnd) {
         ShowWindow(g_ql.editHwnd, SW_HIDE);
@@ -218,8 +314,24 @@ void ClearPreviewContent() {
     if (g_ql.hostHwnd) {
         ShowWindow(g_ql.hostHwnd, SW_HIDE);
     }
+    if (g_ql.cadViewerHwnd) {
+        ShowWindow(g_ql.cadViewerHwnd, SW_HIDE);
+        ClearCadViewerModel(g_ql.cadViewerHwnd);
+    }
+    if (g_ql.videoHostHwnd) {
+        ShowWindow(g_ql.videoHostHwnd, SW_HIDE);
+    }
     if (g_ql.audioBtn) {
         ShowWindow(g_ql.audioBtn, SW_HIDE);
+    }
+    if (g_ql.cadModeBtn) {
+        ShowWindow(g_ql.cadModeBtn, SW_HIDE);
+    }
+    if (g_ql.videoPlayBtn) {
+        ShowWindow(g_ql.videoPlayBtn, SW_HIDE);
+    }
+    if (g_ql.videoMuteBtn) {
+        ShowWindow(g_ql.videoMuteBtn, SW_HIDE);
     }
     g_ql.mode = PreviewMode::None;
 }
@@ -679,6 +791,31 @@ void LayoutPreviewControls(HWND hwnd) {
         MoveWindow(g_ql.audioBtn, audioX, btnY, audioW, btnH, TRUE);
     }
 
+    if (g_ql.cadModeBtn) {
+        int modeW = ScaleDpi(124, hwnd);
+        int modeX = openX - ScaleDpi(8, hwnd) - modeW;
+        MoveWindow(g_ql.cadModeBtn, modeX, btnY, modeW, btnH, TRUE);
+    }
+
+    if (g_ql.videoMuteBtn && g_ql.videoPlayBtn) {
+        int muteW = ScaleDpi(92, hwnd);
+        int playW = ScaleDpi(84, hwnd);
+        int muteX = openX - ScaleDpi(8, hwnd) - muteW;
+        int playX = muteX - ScaleDpi(8, hwnd) - playW;
+        MoveWindow(g_ql.videoMuteBtn, muteX, btnY, muteW, btnH, TRUE);
+        MoveWindow(g_ql.videoPlayBtn, playX, btnY, playW, btnH, TRUE);
+    }
+
+    if (g_ql.cadViewerHwnd && g_ql.mode == PreviewMode::Cad3D) {
+        int hintH = ScaleDpi(26, hwnd);
+        MoveWindow(g_ql.cadViewerHwnd, 0, hintH, w, std::max(0, contentH - hintH), TRUE);
+    }
+
+    if (g_ql.videoHostHwnd && g_ql.mode == PreviewMode::Video) {
+        MoveWindow(g_ql.videoHostHwnd, 0, 0, w, contentH, TRUE);
+        UpdateEmbeddedVideoLayout();
+    }
+
     if (g_ql.editHwnd && (g_ql.mode == PreviewMode::Text || g_ql.mode == PreviewMode::Folder)) {
         int m = ScaleDpi(12, hwnd);
         MoveWindow(g_ql.editHwnd, m, m, std::max(0, w - m * 2), std::max(0, contentH - m * 2), TRUE);
@@ -782,7 +919,26 @@ void PaintPreviewWindow(HWND hwnd) {
     FillRect(memDC, &contentRc, bgBr);
     DeleteObject(bgBr);
 
-    if (g_ql.mode == PreviewMode::Image && g_ql.imgBitmap) {
+    if (g_ql.mode == PreviewMode::Cad3D) {
+        int hintH = ScaleDpi(26, hwnd);
+        RECT hintRc = { 0, 0, w, hintH };
+        HBRUSH hintBr = CreateSolidBrush(RGB(28, 30, 36));
+        FillRect(memDC, &hintRc, hintBr);
+        DeleteObject(hintBr);
+
+        RECT hintSep = { 0, hintH - 1, w, hintH };
+        HBRUSH hsBr = CreateSolidBrush(kBorderColor);
+        FillRect(memDC, &hintSep, hsBr);
+        DeleteObject(hsBr);
+
+        SetBkMode(memDC, TRANSPARENT);
+        SetTextColor(memDC, kMutedTextColor);
+        HFONT oldF = static_cast<HFONT>(SelectObject(memDC, g_ql.uiFont));
+        RECT txtRc = { ScaleDpi(12, hwnd), 0, w - ScaleDpi(12, hwnd), hintH };
+        DrawTextW(memDC, L"左鍵拖曳旋轉   •   右鍵平移   •   滾輪縮放   •   雙擊 / R 重置視角   •   W 切換顯示模式",
+                  -1, &txtRc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        SelectObject(memDC, oldF);
+    } else if (g_ql.mode == PreviewMode::Image && g_ql.imgBitmap) {
         int pad = ScaleDpi(16, hwnd);
         int availW = std::max(1, w - pad * 2);
         int availH = std::max(1, contentH - pad * 2);
@@ -853,10 +1009,13 @@ void PaintPreviewWindow(HWND hwnd) {
         SetTextColor(memDC, kMutedTextColor);
         std::wostringstream details;
         details << g_ql.typeName << L"   •   " << g_ql.sizeStr << L"\r\n"
-                << L"修改日期：" << g_ql.modifiedStr << L"     建立日期：" << g_ql.createdStr << L"\r\n"
-                << g_ql.currentPath;
+                << L"修改日期：" << g_ql.modifiedStr << L"     建立日期：" << g_ql.createdStr << L"\r\n";
+        if (!g_ql.cadExtraDetails.empty()) {
+            details << g_ql.cadExtraDetails << L"\r\n";
+        }
+        details << g_ql.currentPath;
         std::wstring dstr = details.str();
-        RECT detRc = { marginX, textY + ScaleDpi(36, hwnd), w - marginX, contentH - ScaleDpi(12, hwnd) };
+        RECT detRc = { marginX, textY + ScaleDpi(34, hwnd), w - marginX, contentH - ScaleDpi(10, hwnd) };
         DrawTextW(memDC, dstr.c_str(), -1, &detRc, DT_CENTER | DT_WORDBREAK | DT_EDITCONTROL);
         SelectObject(memDC, oldF);
     }
@@ -874,7 +1033,11 @@ void PaintPreviewWindow(HWND hwnd) {
     DeleteObject(sepBr);
 
     // Status metadata text on the left side of bottom bar
-    int rightReserved = ScaleDpi(146, hwnd) + (g_ql.isAudioFile ? ScaleDpi(108, hwnd) : 0);
+    int extraBtnSpace = 0;
+    if (g_ql.isAudioFile) extraBtnSpace = ScaleDpi(108, hwnd);
+    else if (g_ql.mode == PreviewMode::Cad3D) extraBtnSpace = ScaleDpi(136, hwnd);
+    else if (g_ql.mode == PreviewMode::Video) extraBtnSpace = ScaleDpi(196, hwnd);
+    int rightReserved = ScaleDpi(146, hwnd) + extraBtnSpace;
     RECT metaRc = { ScaleDpi(14, hwnd), contentH, std::max(ScaleDpi(14, hwnd), w - rightReserved), h };
     SetBkMode(memDC, TRANSPARENT);
     SetTextColor(memDC, kMutedTextColor);
@@ -936,6 +1099,9 @@ LRESULT CALLBACK PreviewWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             SendMessageW(g_ql.editHwnd, WM_SETFONT, reinterpret_cast<WPARAM>(g_ql.monoFont), FALSE);
             SendMessageW(g_ql.editHwnd, EM_SETLIMITTEXT, 1024 * 1024, 0);
 
+            g_ql.cadViewerHwnd = CreateCadViewerWindow(hwnd, IDC_PREVIEW_CAD_VIEWER);
+            g_ql.videoHostHwnd = CreateVideoHostWindow(hwnd, IDC_PREVIEW_VIDEO_HOST);
+
             g_ql.openBtn = CreateWindowExW(
                 0, L"BUTTON", L"用預設程式開啟",
                 WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
@@ -948,6 +1114,27 @@ LRESULT CALLBACK PreviewWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 WS_CHILD | BS_OWNERDRAW,
                 0, 0, 90, 28, hwnd,
                 reinterpret_cast<HMENU>(IDC_PREVIEW_AUDIO_BTN),
+                GetModuleHandleW(nullptr), nullptr);
+
+            g_ql.cadModeBtn = CreateWindowExW(
+                0, L"BUTTON", L"顯示：實體+邊線",
+                WS_CHILD | BS_OWNERDRAW,
+                0, 0, 124, 28, hwnd,
+                reinterpret_cast<HMENU>(IDC_PREVIEW_CAD_MODE_BTN),
+                GetModuleHandleW(nullptr), nullptr);
+
+            g_ql.videoPlayBtn = CreateWindowExW(
+                0, L"BUTTON", L"⏸ 暫停",
+                WS_CHILD | BS_OWNERDRAW,
+                0, 0, 84, 28, hwnd,
+                reinterpret_cast<HMENU>(IDC_PREVIEW_VIDEO_PLAY_BTN),
+                GetModuleHandleW(nullptr), nullptr);
+
+            g_ql.videoMuteBtn = CreateWindowExW(
+                0, L"BUTTON", L"🔊 靜音",
+                WS_CHILD | BS_OWNERDRAW,
+                0, 0, 92, 28, hwnd,
+                reinterpret_cast<HMENU>(IDC_PREVIEW_VIDEO_MUTE_BTN),
                 GetModuleHandleW(nullptr), nullptr);
             return 0;
         }
@@ -966,7 +1153,11 @@ LRESULT CALLBACK PreviewWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 
         case WM_DRAWITEM: {
             const auto* dis = reinterpret_cast<const DRAWITEMSTRUCT*>(lParam);
-            if (dis && (dis->CtlID == IDC_PREVIEW_OPEN_BTN || dis->CtlID == IDC_PREVIEW_AUDIO_BTN)) {
+            if (dis && (dis->CtlID == IDC_PREVIEW_OPEN_BTN ||
+                        dis->CtlID == IDC_PREVIEW_AUDIO_BTN ||
+                        dis->CtlID == IDC_PREVIEW_CAD_MODE_BTN ||
+                        dis->CtlID == IDC_PREVIEW_VIDEO_PLAY_BTN ||
+                        dis->CtlID == IDC_PREVIEW_VIDEO_MUTE_BTN)) {
                 DrawOwnerButton(dis);
                 return TRUE;
             }
@@ -995,6 +1186,32 @@ LRESULT CALLBACK PreviewWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 ToggleAudioPlayback();
                 return 0;
             }
+            if (id == IDC_PREVIEW_CAD_MODE_BTN && g_ql.cadViewerHwnd) {
+                ToggleCadViewerRenderMode(g_ql.cadViewerHwnd);
+                SetWindowTextW(g_ql.cadModeBtn, GetCadViewerModeLabel(g_ql.cadViewerHwnd));
+                InvalidateRect(g_ql.cadModeBtn, nullptr, FALSE);
+                return 0;
+            }
+            if (id == IDC_PREVIEW_VIDEO_PLAY_BTN && g_ql.mode == PreviewMode::Video) {
+                bool playing = ToggleEmbeddedVideoPlayPause();
+                SetWindowTextW(g_ql.videoPlayBtn, playing ? L"⏸ 暫停" : L"▶ 播放");
+                InvalidateRect(g_ql.videoPlayBtn, nullptr, FALSE);
+                return 0;
+            }
+            if (id == IDC_PREVIEW_VIDEO_MUTE_BTN && g_ql.mode == PreviewMode::Video) {
+                bool muted = ToggleEmbeddedVideoMute();
+                SetWindowTextW(g_ql.videoMuteBtn, muted ? L"🔇 取消靜音" : L"🔊 靜音");
+                InvalidateRect(g_ql.videoMuteBtn, nullptr, FALSE);
+                return 0;
+            }
+            break;
+        }
+
+        case WM_MOUSEWHEEL: {
+            if (g_ql.mode == PreviewMode::Cad3D && g_ql.cadViewerHwnd) {
+                SendMessageW(g_ql.cadViewerHwnd, WM_MOUSEWHEEL, wParam, lParam);
+                return 0;
+            }
             break;
         }
 
@@ -1002,6 +1219,16 @@ LRESULT CALLBACK PreviewWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             if (wParam == VK_SPACE || wParam == VK_ESCAPE) {
                 CloseQuickLookPreview();
                 return 0;
+            }
+            if (g_ql.mode == PreviewMode::Cad3D && g_ql.cadViewerHwnd) {
+                if (wParam == 'R') {
+                    ResetCadViewerCamera(g_ql.cadViewerHwnd);
+                    return 0;
+                }
+                if (wParam == 'W') {
+                    SendMessageW(hwnd, WM_COMMAND, IDC_PREVIEW_CAD_MODE_BTN, 0);
+                    return 0;
+                }
             }
             break;
         }
@@ -1130,6 +1357,120 @@ void ShowPreviewForPath(const std::wstring& path, HWND ownerExplorer, bool prese
         }
     }
 
+    // 2.5 Interactive 2D/3D CAD Viewer (.stl / .obj / .step / .stp / .dxf)
+    if (g_ql.mode == PreviewMode::None && !isDir && IsCad3DExtension(ext) && g_ql.cadViewerHwnd) {
+        std::vector<unsigned char> rawBytes;
+        if (ReadFileBytesCapped(path, 128ULL * 1024 * 1024, rawBytes)) {
+            CadModel model;
+            bool parsed = false;
+            if (ext == L".stl") parsed = ParseStlFromBuffer(rawBytes.data(), rawBytes.size(), model);
+            else if (ext == L".obj") parsed = ParseObjFromBuffer(rawBytes.data(), rawBytes.size(), model);
+            else if (ext == L".dxf") parsed = ParseDxfFromBuffer(rawBytes.data(), rawBytes.size(), model);
+            else parsed = ParseStepFromBuffer(rawBytes.data(), rawBytes.size(), model);
+
+            if (parsed && !model.IsEmpty()) {
+                g_ql.mode = PreviewMode::Cad3D;
+                float dx = model.bboxMax.x - model.bboxMin.x;
+                float dy = model.bboxMax.y - model.bboxMin.y;
+                float dz = model.bboxMax.z - model.bboxMin.z;
+
+                std::wostringstream meta;
+                meta << Utf8StrToWide(model.formatLabel) << L"  •  "
+                     << std::fixed << std::setprecision(1) << dx << L" × " << dy;
+                if (!model.is2D) {
+                    meta << L" × " << dz;
+                }
+                if (model.triangleCount > 0) {
+                    meta << L"  •  " << model.triangleCount << L" 三角面";
+                }
+                if (model.edgeCount > 0) {
+                    meta << L"  •  " << model.edgeCount << L" 幾何圖元";
+                }
+                if (!model.cadInfo.empty()) {
+                    meta << L"  •  " << Utf8StrToWide(model.cadInfo);
+                }
+                g_ql.metaLine = meta.str();
+
+                SetCadViewerModel(g_ql.cadViewerHwnd, std::move(model));
+                SetWindowTextW(g_ql.cadModeBtn, GetCadViewerModeLabel(g_ql.cadViewerHwnd));
+                ShowWindow(g_ql.cadViewerHwnd, SW_SHOW);
+                ShowWindow(g_ql.cadModeBtn, SW_SHOW);
+                desiredW = ScaleDpi(860, g_ql.hwnd);
+                desiredH = ScaleDpi(640, g_ql.hwnd);
+            }
+        }
+    }
+
+    // 2.6 ZIP Archive Contents Listing (.zip / .cbz / .jar / .nupkg)
+    if (g_ql.mode == PreviewMode::None && !isDir && IsZipExtension(ext)) {
+        ZipArchiveSummary zipSum;
+        if (InspectZipFile(path, 1000, zipSum)) {
+            g_ql.mode = PreviewMode::Folder;
+            std::wostringstream oss;
+            oss << L"壓縮檔：" << path << L"\r\n";
+            oss << L"內容：" << zipSum.totalDirs << L" 個資料夾、" << zipSum.totalFiles << L" 個檔案";
+            if (zipSum.totalUncompressed > 0) {
+                int ratio = static_cast<int>(100.0 * (1.0 - static_cast<double>(zipSum.totalCompressed) /
+                                                           static_cast<double>(zipSum.totalUncompressed)));
+                if (ratio < 0) ratio = 0;
+                oss << L"  •  解壓後 " << FormatBytes(zipSum.totalUncompressed)
+                    << L"（壓縮率 " << ratio << L"%）";
+            }
+            oss << L"\r\n────────────────────────────────────────────────────\r\n";
+
+            if (zipSum.entries.empty()) {
+                oss << L"（此壓縮檔為空）\r\n";
+            } else {
+                for (const auto& e : zipSum.entries) {
+                    std::wstring wname = ZipNameToWide(e.name, e.isUtf8);
+                    if (e.isDirectory) {
+                        oss << L"[資料夾]  " << wname << L"\r\n";
+                    } else {
+                        oss << L"          " << wname << L"   (" << FormatBytes(e.uncompressedSize) << L")\r\n";
+                    }
+                }
+                if (zipSum.truncated) {
+                    oss << L"\r\n... （檔案過多，僅顯示前 1,000 個項目）\r\n";
+                }
+            }
+
+            SetWindowTextW(g_ql.editHwnd, oss.str().c_str());
+            ShowWindow(g_ql.editHwnd, SW_SHOW);
+
+            std::wostringstream meta;
+            meta << L"ZIP 壓縮檔  •  " << zipSum.totalFiles << L" 個檔案  •  壓縮 " << g_ql.sizeStr;
+            if (zipSum.totalUncompressed > 0) {
+                meta << L" / 解壓 " << FormatBytes(zipSum.totalUncompressed);
+            }
+            g_ql.metaLine = meta.str();
+            desiredW = ScaleDpi(760, g_ql.hwnd);
+            desiredH = ScaleDpi(540, g_ql.hwnd);
+        }
+    }
+
+    // 2.7 Embedded Video Playback via Windows Media Foundation (.mp4 / .mov / .mkv / .wmv / .avi / .webm)
+    if (g_ql.mode == PreviewMode::None && !isDir && IsVideoExtension(ext) && g_ql.videoHostHwnd) {
+        if (!preserveGeometry) {
+            CenterAndSizeWindow(g_ql.hwnd, ownerExplorer, ScaleDpi(880, g_ql.hwnd), ScaleDpi(560, g_ql.hwnd));
+            preserveGeometry = true;
+        }
+        RECT contentRc = GetContentRect(g_ql.hwnd);
+        MoveWindow(g_ql.videoHostHwnd, contentRc.left, contentRc.top,
+                   contentRc.right - contentRc.left, contentRc.bottom - contentRc.top, TRUE);
+        ShowWindow(g_ql.videoHostHwnd, SW_SHOW);
+
+        if (StartEmbeddedVideo(g_ql.videoHostHwnd, path)) {
+            g_ql.mode = PreviewMode::Video;
+            SetWindowTextW(g_ql.videoPlayBtn, L"⏸ 暫停");
+            SetWindowTextW(g_ql.videoMuteBtn, L"🔊 靜音");
+            ShowWindow(g_ql.videoPlayBtn, SW_SHOW);
+            ShowWindow(g_ql.videoMuteBtn, SW_SHOW);
+            g_ql.metaLine = g_ql.typeName + L"  •  " + g_ql.sizeStr + L"  •  點擊畫面可暫停 / 播放";
+        } else {
+            ShowWindow(g_ql.videoHostHwnd, SW_HIDE);
+        }
+    }
+
     // 3. Text / Source Code
     if (g_ql.mode == PreviewMode::None && IsTextExtension(ext, g_ql.fileName)) {
         std::wstring text;
@@ -1156,13 +1497,55 @@ void ShowPreviewForPath(const std::wstring& path, HWND ownerExplorer, bool prese
         }
     }
 
-    // 5. Fallback: High-res Shell Thumbnail + Info Card (+ MCI audio play button if audio)
+    // 5. Fallback: CAD OLE/DWG Thumbnail+Metadata (.ipt/.iam/.dwg/.sldprt/.sldasm) or Shell Thumbnail + Info Card
     if (g_ql.mode == PreviewMode::None) {
         g_ql.mode = PreviewMode::InfoCard;
-        LoadShellThumbnail(path, 512);
+
+        bool loadedOleThumb = false;
+        if (!isDir && (IsCadOleExtension(ext) || IsDwgExtension(ext))) {
+            CadOlePreviewData oleData;
+            bool extracted = IsDwgExtension(ext) ? ExtractDwgPreview(path, oleData)
+                                                 : ExtractCadOlePreview(path, oleData);
+            if (extracted) {
+                if (!oleData.properties.empty()) {
+                    std::wostringstream propOss;
+                    for (size_t i = 0; i < oleData.properties.size() && i < 6; ++i) {
+                        if (i > 0) propOss << ((i % 2 == 0) ? L"\r\n" : L"     •     ");
+                        propOss << oleData.properties[i].first << L"：" << oleData.properties[i].second;
+                    }
+                    g_ql.cadExtraDetails = propOss.str();
+                }
+
+                // Prefer Windows Shell thumbnail if Inventor/SolidWorks provides a sharper one;
+                // otherwise use the embedded OLE thumbnail directly (works without CAD software installed)
+                if (LoadShellThumbnail(path, 512) && g_ql.imgWidth >= oleData.width && g_ql.imgWidth >= 192) {
+                    loadedOleThumb = true;
+                } else if (oleData.HasThumbnail()) {
+                    g_ql.imgPixels = std::move(oleData.pixels);
+                    UINT stride = oleData.width * 4;
+                    g_ql.imgBitmap = std::make_unique<Gdiplus::Bitmap>(
+                        static_cast<INT>(oleData.width), static_cast<INT>(oleData.height),
+                        static_cast<INT>(stride), PixelFormat32bppPARGB, g_ql.imgPixels.data());
+                    if (g_ql.imgBitmap && g_ql.imgBitmap->GetLastStatus() == Gdiplus::Ok) {
+                        g_ql.imgWidth = oleData.width;
+                        g_ql.imgHeight = oleData.height;
+                        g_ql.imgIsThumb = true;
+                        loadedOleThumb = true;
+                    } else {
+                        g_ql.imgBitmap.reset();
+                        g_ql.imgPixels.clear();
+                    }
+                }
+            }
+        }
+
+        if (!loadedOleThumb) {
+            LoadShellThumbnail(path, 512);
+        }
+
         g_ql.metaLine = g_ql.typeName + L"  •  " + g_ql.sizeStr + L"  •  修改：" + g_ql.modifiedStr;
-        desiredW = ScaleDpi(620, g_ql.hwnd);
-        desiredH = ScaleDpi(470, g_ql.hwnd);
+        desiredW = ScaleDpi(660, g_ql.hwnd);
+        desiredH = ScaleDpi(g_ql.cadExtraDetails.empty() ? 470 : 540, g_ql.hwnd);
 
         if (IsAudioExtension(ext)) {
             g_ql.isAudioFile = true;
@@ -1194,6 +1577,8 @@ void InitQuickLook() {
     Gdiplus::GdiplusStartupInput gdipInput;
     Gdiplus::GdiplusStartup(&g_gdiplusToken, &gdipInput, nullptr);
 
+    RegisterCadViewerClass();
+    RegisterVideoHostClass();
     g_ql.darkBgBrush = CreateSolidBrush(kBgColor);
 
     WNDCLASSEXW hostWc = {};

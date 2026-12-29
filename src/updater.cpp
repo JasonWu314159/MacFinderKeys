@@ -320,14 +320,17 @@ DWORD WINAPI UpdateThreadProc(LPVOID param) {
         return 0;
     }
 
-    // Look for MacFinderKeys-Setup.exe asset download URL
+    // Look for MacFinderKeys-Setup-x64.exe (preferred) or MacFinderKeys-Setup.exe asset download URL
     std::wstring setupDownloadUrl;
     size_t searchPos = 0;
     std::string assetUrl;
     while (ExtractJsonString(json, "browser_download_url", searchPos, assetUrl, searchPos)) {
-        if (assetUrl.find("MacFinderKeys-Setup.exe") != std::string::npos) {
+        if (assetUrl.find("MacFinderKeys-Setup-x64.exe") != std::string::npos) {
             setupDownloadUrl = Utf8ToWide(assetUrl);
             break;
+        }
+        if (setupDownloadUrl.empty() && assetUrl.find("MacFinderKeys-Setup.exe") != std::string::npos) {
+            setupDownloadUrl = Utf8ToWide(assetUrl);
         }
     }
 

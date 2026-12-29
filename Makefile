@@ -2,10 +2,10 @@ CXX      := x86_64-w64-mingw32-g++
 WINDRES  := x86_64-w64-mingw32-windres
 
 TARGET   := dist/MacFinderKeys.exe
-SETUP    := dist/MacFinderKeys-Setup.exe
+SETUP    := dist/MacFinderKeys-Setup-x64.exe
 BUILD    := build
 
-SRCS     := src/main.cpp src/config.cpp src/explorer.cpp src/hook.cpp src/preview.cpp src/tray.cpp src/updater.cpp
+SRCS     := src/main.cpp src/config.cpp src/explorer.cpp src/hook.cpp src/preview.cpp src/tray.cpp src/updater.cpp src/cad_parser.cpp src/cad_ole.cpp src/cad_viewer.cpp src/zip_preview.cpp src/video_player.cpp
 OBJS     := $(patsubst src/%.cpp,$(BUILD)/%.o,$(SRCS))
 RES_OBJ  := $(BUILD)/app.res
 
@@ -14,7 +14,7 @@ SETUP_RES := $(BUILD)/setup.res
 
 CXXFLAGS := -std=c++17 -O2 -Wall -Wextra -DUNICODE -D_UNICODE -DWIN32_LEAN_AND_MEAN -DNOMINMAX -D_WIN32_WINNT=0x0A00
 LDFLAGS  := -mwindows -municode -static -static-libgcc -static-libstdc++ -s
-LIBS     := -luser32 -lgdi32 -lshell32 -lole32 -loleaut32 -luuid -lshlwapi -lgdiplus -lwindowscodecs -ldwmapi -lwinmm -ladvapi32 -lcomctl32 -lwinhttp
+LIBS     := -luser32 -lgdi32 -lshell32 -lole32 -loleaut32 -luuid -lshlwapi -lgdiplus -lwindowscodecs -ldwmapi -lwinmm -ladvapi32 -lcomctl32 -lwinhttp -lopengl32
 SETUP_LIBS := -luser32 -lgdi32 -lshell32 -lole32 -luuid -lshlwapi -ldwmapi -ladvapi32 -lcomctl32
 
 .PHONY: all clean

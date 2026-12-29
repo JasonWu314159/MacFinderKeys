@@ -217,17 +217,25 @@ void SetAutoStart(const std::wstring& appExePath, bool enable) {
 int RunUninstall(HWND parentHwnd) {
     int ans = MessageBoxW(
         parentHwnd,
-        L"確定要從這台電腦徹底刪除 MacFinderKeys 嗎？\n\n"
-        L"將會完整清除以下所有項目：\n"
+        L"確定要從這台電腦解除安裝 MacFinderKeys 嗎？\n\n"
+        L"將會移除：\n"
         L"  • 主程式與安裝資料夾（%LOCALAPPDATA%\\Programs\\MacFinderKeys）\n"
-        L"  • 所有個人設定檔（%APPDATA%\\MacFinderKeys）\n"
         L"  • 開始功能表與桌面捷徑\n"
         L"  • 開機自動啟動與 Windows 應用程式登錄項目",
-        L"徹底解除安裝 MacFinderKeys",
-        MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2);
+        L"解除安裝 MacFinderKeys",
+        MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2);
     if (ans != IDYES) {
         return 0;
     }
+
+    int purgeAns = MessageBoxW(
+        parentHwnd,
+        L"是否要執行「完整清除資料」，一併刪除本程式的個人設定檔？\n\n"
+        L"  • 選擇「是」：完整刪除 %APPDATA%\\MacFinderKeys\\config.ini 設定檔\n"
+        L"  • 選擇「否」：一般卸載，保留設定檔以便日後重新安裝時沿用",
+        L"是否一併清除個人設定？",
+        MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2);
+    bool purgeConfig = (purgeAns == IDYES);
 
     StopRunningApp();
 
@@ -249,12 +257,14 @@ int RunUninstall(HWND parentHwnd) {
         DeleteFileW(deskLnk.c_str());
     }
 
-    // Remove user config folder (%APPDATA%\MacFinderKeys)
-    std::wstring appData = GetFolder(CSIDL_APPDATA);
-    if (!appData.empty()) {
-        std::wstring cfgDir = appData + L"\\MacFinderKeys";
-        DeleteFileW((cfgDir + L"\\config.ini").c_str());
-        RemoveDirectoryW(cfgDir.c_str());
+    // Remove user config folder only when confirmed by user
+    if (purgeConfig) {
+        std::wstring appData = GetFolder(CSIDL_APPDATA);
+        if (!appData.empty()) {
+            std::wstring cfgDir = appData + L"\\MacFinderKeys";
+            DeleteFileW((cfgDir + L"\\config.ini").c_str());
+            RemoveDirectoryW(cfgDir.c_str());
+        }
     }
 
     // Remove main exe
@@ -265,7 +275,9 @@ int RunUninstall(HWND parentHwnd) {
 
     MessageBoxW(
         parentHwnd,
-        L"MacFinderKeys 及所有設定檔與系統登錄項目已徹底刪除！",
+        purgeConfig
+            ? L"MacFinderKeys 及所有設定檔與系統登錄項目已完整清除！"
+            : L"MacFinderKeys 已完成解除安裝（個人設定檔已保留）。",
         L"解除安裝完成",
         MB_OK | MB_ICONINFORMATION);
 
@@ -363,12 +375,11 @@ LRESULT CALLBACK SetupWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             int y = ScaleDpi(168, hwnd);
 
             g_chkAutoStart = CreateWindowExW(
-                0, L"BUTTON", L"開機時自動啟動 MacFinderKeys（推薦）",
+                0, L"BUTTON", L"開機時自動啟動 MacFinderKeys（可稍後於系統匣切換）",
                 WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX,
                 x, y, w, ScaleDpi(24, hwnd), hwnd,
                 reinterpret_cast<HMENU>(IDC_CHK_AUTOSTART), GetModuleHandleW(nullptr), nullptr);
             SendMessageW(g_chkAutoStart, WM_SETFONT, reinterpret_cast<WPARAM>(g_bodyFont), FALSE);
-            SendMessageW(g_chkAutoStart, BM_SETCHECK, BST_CHECKED, 0);
 
             y += ScaleDpi(30, hwnd);
             g_chkDesktop = CreateWindowExW(
@@ -377,6 +388,7 @@ LRESULT CALLBACK SetupWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
                 x, y, w, ScaleDpi(24, hwnd), hwnd,
                 reinterpret_cast<HMENU>(IDC_CHK_DESKTOP), GetModuleHandleW(nullptr), nullptr);
             SendMessageW(g_chkDesktop, WM_SETFONT, reinterpret_cast<WPARAM>(g_bodyFont), FALSE);
+            SendMessageW(g_chkDesktop, BM_SETCHECK, BST_CHECKED, 0);
 
             y += ScaleDpi(30, hwnd);
             g_chkLaunch = CreateWindowExW(
