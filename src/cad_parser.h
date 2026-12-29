@@ -14,6 +14,8 @@ struct CadModel {
     // Shaded triangle geometry (3 floats per vertex, 3 vertices per triangle)
     std::vector<float> triPositions;
     std::vector<float> triNormals;
+    // Optional per-vertex RGB colors (3 floats per vertex, same size as triPositions; empty = uniform steel blue)
+    std::vector<float> triColors;
 
     // 3D edge / wireframe geometry (3 floats per vertex, 2 vertices per segment)
     std::vector<float> linePositions;

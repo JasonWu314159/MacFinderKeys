@@ -13,6 +13,7 @@ struct AppConfig {
     bool enableCtrlInfo = true;
     bool enableCtrlDuplicate = true;
     bool enableCtrlNavBackForward = true;
+    bool autoCheckUpdate = true;
 };
 
 AppConfig& GetConfig();

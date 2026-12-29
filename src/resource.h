@@ -4,8 +4,9 @@
 
 // Custom window messages
 #define WM_APP_TRAY         (WM_APP + 1)
-#define WM_APP_ACTION       (WM_APP + 2)
-#define WM_APP_EXPLORER_NAV (WM_APP + 3)
+#define WM_APP_ACTION         (WM_APP + 2)
+#define WM_APP_EXPLORER_NAV   (WM_APP + 3)
+#define WM_APP_INVENTOR_READY (WM_APP + 4)
 
 // Tray menu command IDs
 #define IDM_TOGGLE_ALL           1001
@@ -22,6 +23,7 @@
 #define IDM_EXIT                 1012
 #define IDM_UNINSTALL            1013
 #define IDM_CHECK_UPDATE         1014
+#define IDM_TOGGLE_AUTO_UPDATE   1015
 
 // Preview window control IDs
 #define IDC_PREVIEW_OPEN_BTN     2001

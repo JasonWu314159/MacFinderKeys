@@ -289,6 +289,19 @@ int RunUninstall(HWND parentHwnd) {
     return 1;
 }
 
+bool IsExistingAutoStartEnabled() {
+    HKEY hKey = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, kRunRegKey, 0, KEY_READ, &hKey) != ERROR_SUCCESS) {
+        return false;
+    }
+    DWORD type = 0;
+    DWORD size = 0;
+    bool exists = (RegQueryValueExW(hKey, kAppName, nullptr, &type, nullptr, &size) == ERROR_SUCCESS &&
+                   type == REG_SZ && size > sizeof(wchar_t));
+    RegCloseKey(hKey);
+    return exists;
+}
+
 bool PerformInstall(HWND hwnd, bool autoStart, bool desktopShortcut, bool launchAfter, std::wstring& errMsg) {
     std::wstring installDir = GetInstallDir();
     if (installDir.empty()) {
@@ -296,16 +309,16 @@ bool PerformInstall(HWND hwnd, bool autoStart, bool desktopShortcut, bool launch
         return false;
     }
 
-    SetWindowTextW(g_lblStatus, L"正在停止舊版本並準備安裝資料夾...");
-    UpdateWindow(hwnd);
+    if (g_lblStatus) SetWindowTextW(g_lblStatus, L"正在停止舊版本並準備安裝資料夾...");
+    if (hwnd) UpdateWindow(hwnd);
     StopRunningApp();
     EnsureDirectoryTree(installDir);
 
     std::wstring appExePath = installDir + L"\\MacFinderKeys.exe";
     std::wstring uninstExePath = installDir + L"\\Uninstall.exe";
 
-    SetWindowTextW(g_lblStatus, L"正在寫入 MacFinderKeys.exe...");
-    UpdateWindow(hwnd);
+    if (g_lblStatus) SetWindowTextW(g_lblStatus, L"正在寫入 MacFinderKeys.exe...");
+    if (hwnd) UpdateWindow(hwnd);
     DWORD payloadBytes = 0;
     if (!ExtractPayloadExe(appExePath, payloadBytes)) {
         errMsg = L"無法寫入程式檔案到：\n" + appExePath + L"\n\n請確認檔案未被其他程式鎖定或防毒軟體阻擋。";
@@ -319,8 +332,8 @@ bool PerformInstall(HWND hwnd, bool autoStart, bool desktopShortcut, bool launch
         CopyFileW(selfPath, uninstExePath.c_str(), FALSE);
     }
 
-    SetWindowTextW(g_lblStatus, L"正在建立捷徑與系統登錄項目...");
-    UpdateWindow(hwnd);
+    if (g_lblStatus) SetWindowTextW(g_lblStatus, L"正在建立捷徑與系統登錄項目...");
+    if (hwnd) UpdateWindow(hwnd);
 
     // Start Menu shortcuts
     std::wstring startMenu = GetStartMenuFolder();
@@ -345,13 +358,45 @@ bool PerformInstall(HWND hwnd, bool autoStart, bool desktopShortcut, bool launch
     SetAutoStart(appExePath, autoStart);
     RegisterUninstallEntry(installDir, appExePath, uninstExePath, payloadBytes);
 
-    SetWindowTextW(g_lblStatus, L"安裝完成！");
-    UpdateWindow(hwnd);
+    if (g_lblStatus) SetWindowTextW(g_lblStatus, L"安裝完成！");
+    if (hwnd) UpdateWindow(hwnd);
 
     if (launchAfter) {
         ShellExecuteW(nullptr, L"open", appExePath.c_str(), nullptr, installDir.c_str(), SW_SHOWNORMAL);
     }
     return true;
+}
+
+int RunSilentUpdate() {
+    bool keepAutoStart = IsExistingAutoStartEnabled();
+    std::wstring deskLnk = GetDesktopShortcutPath();
+    bool keepDesktop = (!deskLnk.empty() && GetFileAttributesW(deskLnk.c_str()) != INVALID_FILE_ATTRIBUTES);
+
+    std::wstring errMsg;
+    if (!PerformInstall(nullptr, keepAutoStart, keepDesktop, true, errMsg)) {
+        MessageBoxW(nullptr,
+                    (L"自動更新失敗，既有版本與設定已保留：\n\n" + errMsg).c_str(),
+                    L"MacFinderKeys 更新失敗",
+                    MB_OK | MB_ICONERROR);
+        std::wstring installDir = GetInstallDir();
+        std::wstring appExePath = installDir + L"\\MacFinderKeys.exe";
+        if (!installDir.empty() && GetFileAttributesW(appExePath.c_str()) != INVALID_FILE_ATTRIBUTES) {
+            ShellExecuteW(nullptr, L"open", appExePath.c_str(), nullptr, installDir.c_str(), SW_SHOWNORMAL);
+        }
+        return 1;
+    }
+
+    // Clean up temporary downloaded setup executable if located in %TEMP%
+    wchar_t tempDir[MAX_PATH] = {};
+    wchar_t selfPath[MAX_PATH] = {};
+    if (GetTempPathW(MAX_PATH, tempDir) > 0 && GetModuleFileNameW(nullptr, selfPath, MAX_PATH) > 0) {
+        size_t tempLen = wcslen(tempDir);
+        if (tempLen > 0 && _wcsnicmp(selfPath, tempDir, tempLen) == 0) {
+            std::wstring cmd = L"/C ping 127.0.0.1 -n 3 > nul & del /f /q \"" + std::wstring(selfPath) + L"\"";
+            ShellExecuteW(nullptr, L"open", L"cmd.exe", cmd.c_str(), nullptr, SW_HIDE);
+        }
+    }
+    return 0;
 }
 
 LRESULT CALLBACK SetupWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
@@ -576,6 +621,13 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR lpCmdLine, int) {
     // Check for --uninstall mode
     if (lpCmdLine && wcsstr(lpCmdLine, L"--uninstall") != nullptr) {
         int rc = RunUninstall(nullptr);
+        if (SUCCEEDED(hrCom)) CoUninitialize();
+        return rc;
+    }
+
+    // Check for --silent-update mode (used by one-click auto-updater)
+    if (lpCmdLine && wcsstr(lpCmdLine, L"--silent-update") != nullptr) {
+        int rc = RunSilentUpdate();
         if (SUCCEEDED(hrCom)) CoUninitialize();
         return rc;
     }

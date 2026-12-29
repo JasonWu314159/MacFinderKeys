@@ -107,6 +107,7 @@ void ShowTrayContextMenu(HWND hwnd) {
 
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendCheckItem(menu, IDM_TOGGLE_AUTOSTART, L"開機時自動啟動", IsAutoStartEnabled());
+    AppendCheckItem(menu, IDM_TOGGLE_AUTO_UPDATE, L"啟動時自動檢查更新", cfg.autoCheckUpdate);
     AppendMenuW(menu, MF_STRING, IDM_SHOW_HELP, L"快捷鍵說明...");
     AppendMenuW(menu, MF_STRING, IDM_CHECK_UPDATE, L"檢查更新... (v" APP_VERSION_WSTR L")");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -136,7 +137,8 @@ void ShowHelpDialog(HWND parentHwnd) {
         L"  • Ctrl + [  /  Ctrl + ]  上一頁 / 下一頁\n\n"
         L"【Quick Look 預覽支援】\n"
         L"  • 2D / 3D CAD（STL / STEP / STP / OBJ / DXF 支援互動旋轉、縮放、平移與線框切換）\n"
-        L"  • AutoCAD / Inventor / SolidWorks（DWG / IPT / IAM / SLDPRT / SLDASM 內嵌縮圖與屬性）\n"
+        L"  • Inventor 3D 實體（IPT / IAM 可透過本機 Inventor / Apprentice Server 互動旋轉，未安裝則顯示內嵌縮圖與 iProperties）\n"
+        L"  • AutoCAD / SolidWorks（DWG / IDW / SLDPRT / SLDASM 內嵌縮圖與屬性）\n"
         L"  • 影片內嵌播放（MP4 / MOV / MKV / WMV / AVI / WebM 點擊畫面即可暫停或播放）\n"
         L"  • ZIP 壓縮檔內容清單（秒開檢視內部目錄結構、大小與壓縮率）\n"
         L"  • 圖片（PNG / JPG / GIF / BMP / WebP / ICO 等高畫質縮放）\n"

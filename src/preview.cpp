@@ -3,6 +3,7 @@
 #include "cad_parser.h"
 #include "cad_viewer.h"
 #include "hook.h"
+#include "inventor_loader.h"
 #include "resource.h"
 #include "video_player.h"
 #include "zip_preview.h"
@@ -87,6 +88,10 @@ struct PreviewState {
     // Audio playback via MCI
     bool isAudioFile = false;
     bool isAudioPlaying = false;
+
+    // Async Inventor 3D solid loading (.ipt / .iam)
+    uint64_t pendingInventorReqId = 0;
+    std::wstring savedInfoMetaLine;
 };
 
 PreviewState g_ql;
@@ -289,6 +294,9 @@ void StopAudio() {
 void ClearPreviewContent() {
     StopAudio();
     StopEmbeddedVideo();
+    CancelPendingInventorLoads();
+    g_ql.pendingInventorReqId = 0;
+    g_ql.savedInfoMetaLine.clear();
     g_ql.isAudioFile = false;
 
     if (g_ql.shellHandler) {
@@ -1237,6 +1245,48 @@ LRESULT CALLBACK PreviewWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             CloseQuickLookPreview();
             return 0;
 
+        case WM_APP_INVENTOR_READY: {
+            std::unique_ptr<InventorLoadResult> res(reinterpret_cast<InventorLoadResult*>(lParam));
+            if (!res || !IsQuickLookVisible() || res->requestId != g_ql.pendingInventorReqId ||
+                _wcsicmp(g_ql.currentPath.c_str(), res->filePath.c_str()) != 0) {
+                return 0;
+            }
+            g_ql.pendingInventorReqId = 0;
+
+            if (res->ok && !res->model.IsEmpty() && g_ql.cadViewerHwnd) {
+                g_ql.mode = PreviewMode::Cad3D;
+                float dx = res->model.bboxMax.x - res->model.bboxMin.x;
+                float dy = res->model.bboxMax.y - res->model.bboxMin.y;
+                float dz = res->model.bboxMax.z - res->model.bboxMin.z;
+
+                std::wostringstream meta;
+                meta << Utf8StrToWide(res->model.formatLabel) << L"  •  "
+                     << std::fixed << std::setprecision(1) << dx << L" × " << dy << L" × " << dz << L" mm";
+                if (_wcsicmp(GetFileExtension(res->filePath).c_str(), L".iam") == 0 && res->partCount > 0) {
+                    meta << L"  •  " << res->partCount << L" 個零件";
+                }
+                if (res->model.triangleCount > 0) {
+                    meta << L"  •  " << res->model.triangleCount << L" 三角面";
+                }
+                if (!res->model.cadInfo.empty()) {
+                    meta << L"  •  " << Utf8StrToWide(res->model.cadInfo);
+                }
+                g_ql.metaLine = meta.str();
+
+                SetCadViewerModel(g_ql.cadViewerHwnd, std::move(res->model));
+                SetWindowTextW(g_ql.cadModeBtn, GetCadViewerModeLabel(g_ql.cadViewerHwnd));
+                ShowWindow(g_ql.cadViewerHwnd, SW_SHOW);
+                ShowWindow(g_ql.cadModeBtn, SW_SHOW);
+                LayoutPreviewControls(hwnd);
+                InvalidateRect(hwnd, nullptr, TRUE);
+            } else {
+                g_ql.metaLine = g_ql.savedInfoMetaLine +
+                                (res->inventorAvailable ? L"" : L"  •  未偵測到本機 Inventor 3D 引擎（顯示內嵌縮圖）");
+                InvalidateRect(hwnd, nullptr, FALSE);
+            }
+            return 0;
+        }
+
         case WM_DPICHANGED: {
             EnsureFonts(hwnd);
             if (g_ql.editHwnd) {
@@ -1486,7 +1536,9 @@ void ShowPreviewForPath(const std::wstring& path, HWND ownerExplorer, bool prese
     }
 
     // 4. Windows Shell Preview Handler (PDF, Office, RTF, etc.)
-    if (g_ql.mode == PreviewMode::None && !isDir && !IsAudioExtension(ext)) {
+    // Skip for .ipt/.iam so interactive Inventor 3D solid loading is never shadowed by a static preview handler.
+    const bool isInventor3DFile = !isDir && (ext == L".ipt" || ext == L".iam");
+    if (g_ql.mode == PreviewMode::None && !isDir && !IsAudioExtension(ext) && !isInventor3DFile) {
         if (!preserveGeometry) {
             CenterAndSizeWindow(g_ql.hwnd, ownerExplorer, ScaleDpi(860, g_ql.hwnd), ScaleDpi(680, g_ql.hwnd));
             preserveGeometry = true;
@@ -1552,6 +1604,12 @@ void ShowPreviewForPath(const std::wstring& path, HWND ownerExplorer, bool prese
             SetWindowTextW(g_ql.audioBtn, L"▶ 播放");
             ShowWindow(g_ql.audioBtn, SW_SHOW);
         }
+
+        if (isInventor3DFile && g_ql.cadViewerHwnd) {
+            g_ql.savedInfoMetaLine = g_ql.metaLine;
+            g_ql.metaLine = g_ql.savedInfoMetaLine + L"  •  正在載入 Inventor 3D 實體...";
+            g_ql.pendingInventorReqId = RequestInventor3DLoadAsync(path, g_ql.hwnd);
+        }
     }
 
     std::wstring title = g_ql.fileName + L" — Quick Look";
@@ -1579,6 +1637,7 @@ void InitQuickLook() {
 
     RegisterCadViewerClass();
     RegisterVideoHostClass();
+    InitInventorLoader();
     g_ql.darkBgBrush = CreateSolidBrush(kBgColor);
 
     WNDCLASSEXW hostWc = {};
@@ -1602,6 +1661,7 @@ void InitQuickLook() {
 
 void ShutdownQuickLook() {
     CloseQuickLookPreview();
+    ShutdownInventorLoader();
     if (g_ql.hwnd) {
         SetPreviewWindowForHook(nullptr);
         DestroyWindow(g_ql.hwnd);

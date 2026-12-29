@@ -48,6 +48,7 @@ void LoadConfig() {
     g_config.enableCtrlInfo = ReadBool(file, L"EnableCtrlInfo", true);
     g_config.enableCtrlDuplicate = ReadBool(file, L"EnableCtrlDuplicate", true);
     g_config.enableCtrlNavBackForward = ReadBool(file, L"EnableCtrlNavBackForward", true);
+    g_config.autoCheckUpdate = ReadBool(file, L"AutoCheckUpdate", true);
 }
 
 void SaveConfig() {
@@ -61,6 +62,7 @@ void SaveConfig() {
     WriteBool(file, L"EnableCtrlInfo", g_config.enableCtrlInfo);
     WriteBool(file, L"EnableCtrlDuplicate", g_config.enableCtrlDuplicate);
     WriteBool(file, L"EnableCtrlNavBackForward", g_config.enableCtrlNavBackForward);
+    WriteBool(file, L"AutoCheckUpdate", g_config.autoCheckUpdate);
 }
 
 bool IsAutoStartEnabled() {

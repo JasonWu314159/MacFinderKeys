@@ -18,6 +18,7 @@ namespace {
 constexpr const wchar_t* kMainWndClass = L"MacFinderKeys_HiddenMainWnd";
 constexpr const wchar_t* kSingleInstanceMutex = L"Local\\MacFinderKeys_SingleInstance_Mutex";
 constexpr UINT_PTR kTimerExplorerNav = 100;
+constexpr UINT_PTR kTimerAutoUpdate  = 101;
 
 UINT g_msgTaskbarCreated = 0;
 
@@ -112,6 +113,13 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
                 }
                 return 0;
             }
+            if (wParam == kTimerAutoUpdate) {
+                KillTimer(hwnd, kTimerAutoUpdate);
+                if (GetConfig().autoCheckUpdate) {
+                    CheckForUpdatesAsync(hwnd, true);
+                }
+                return 0;
+            }
             break;
         }
 
@@ -169,11 +177,15 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
                 case IDM_TOGGLE_AUTOSTART:
                     SetAutoStartEnabled(!IsAutoStartEnabled());
                     break;
+                case IDM_TOGGLE_AUTO_UPDATE:
+                    cfg.autoCheckUpdate = !cfg.autoCheckUpdate;
+                    SaveConfig();
+                    break;
                 case IDM_SHOW_HELP:
                     ShowHelpDialog(hwnd);
                     break;
                 case IDM_CHECK_UPDATE:
-                    CheckForUpdatesAsync(hwnd);
+                    CheckForUpdatesAsync(hwnd, false);
                     break;
                 case IDM_UNINSTALL:
                     RunSelfOrInstallerUninstall(hwnd);
@@ -189,6 +201,7 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
 
         case WM_DESTROY:
             KillTimer(hwnd, kTimerExplorerNav);
+            KillTimer(hwnd, kTimerAutoUpdate);
             UninstallKeyboardHook();
             ShutdownQuickLook();
             RemoveTrayIcon(hwnd);
@@ -251,6 +264,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
             mainHwnd,
             L"MacFinderKeys 已啟動",
             L"在檔案總管或桌面按 Space 預覽、Enter 改檔名、Ctrl+Backspace 刪除。\n右鍵點擊此圖示可調整設定。");
+        if (GetConfig().autoCheckUpdate) {
+            SetTimer(mainHwnd, kTimerAutoUpdate, 6000, nullptr);
+        }
     }
 
     MSG msg = {};

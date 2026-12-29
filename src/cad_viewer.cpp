@@ -220,8 +220,18 @@ void RenderCadScene(HWND hwnd, CadViewerState* st) {
                 // Push shaded faces slightly back so overlaid STEP/wireframe edges never Z-fight
                 glEnable(GL_POLYGON_OFFSET_FILL);
                 glPolygonOffset(1.0f, 1.0f);
-                glColor3f(0.56f, 0.71f, 0.86f);
+                const bool hasColors = (st->model.triColors.size() == st->model.triPositions.size() &&
+                                        !st->model.triColors.empty());
+                if (hasColors) {
+                    glEnableClientState(GL_COLOR_ARRAY);
+                    glColorPointer(3, GL_FLOAT, 0, st->model.triColors.data());
+                } else {
+                    glColor3f(0.56f, 0.71f, 0.86f);
+                }
                 glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(st->model.triPositions.size() / 3));
+                if (hasColors) {
+                    glDisableClientState(GL_COLOR_ARRAY);
+                }
                 glDisable(GL_POLYGON_OFFSET_FILL);
                 glDisable(GL_COLOR_MATERIAL);
             }

@@ -23,13 +23,13 @@
 3. 安裝完成後，原本下載的 `MacFinderKeys-Setup-x64.exe` 可直接刪除；程式會常駐於右下角**系統匣（System Tray）**。
 
 ### 更新與解除安裝
-- **更新**：直接於系統匣右鍵選單點擊「**檢查更新...**」，或下載新版 `MacFinderKeys-Setup-x64.exe` 覆蓋安裝即可（個人設定自動保留）。
+- **更新**：支援**啟動時自動檢查更新**（預設開啟，可於系統匣右鍵選單開關）與**一鍵靜默更新**。發現新版並確認後，會自動從官方 GitHub Releases 下載新版 `MacFinderKeys-Setup-x64.exe`、驗證 **SHA-256 完整性**，接著靜默覆蓋升級並自動重啟（個人設定完整保留；更新失敗會自動保留舊版並提示）。
 - **解除安裝**（任選一種方式，解除安裝時可選擇保留個人設定或完整清除資料）：
   - **系統匣右鍵選單** → 點擊「**徹底解除安裝 MacFinderKeys...**」
   - **Windows 設定** →「應用程式 → 已安裝的應用程式 → MacFinderKeys → 解除安裝」
   - 重新執行 **`MacFinderKeys-Setup-x64.exe`** → 點擊左下角「**徹底移除**」按鈕
 
-> **系統匣設定**：右鍵點擊右下角系統匣圖示，可一鍵暫停 / 啟用、個別開關每一組快捷鍵、切換開機自動啟動、**檢查更新**（自動下載新版安裝程式升級）或查看說明。設定檔儲存在 `%APPDATA%\MacFinderKeys\config.ini`。  
+> **系統匣設定**：右鍵點擊右下角系統匣圖示，可一鍵暫停 / 啟用、個別開關每一組快捷鍵、切換開機自動啟動與「啟動時自動檢查更新」、手動**檢查更新**（一鍵下載驗證並靜默升級）或查看說明。設定檔儲存在 `%APPDATA%\MacFinderKeys\config.ini`。  
 > **首次執行提示**：由於為個人編譯的未簽章執行檔，Windows SmartScreen 可能會顯示「已保護您的電腦」，點選「**其他資訊 → 仍要執行**」即可。
 
 ---
@@ -56,7 +56,9 @@
 暗色模式浮動預覽視窗（支援 Windows 11 圓角與深色標題列），自動為不同檔案選擇最佳預覽方式：
 
 - **2D / 3D CAD 圖面與模型互動預覽**：支援 **STL（Binary / ASCII）**、**STEP / STP（ISO 10303-21 AP203 / AP214 / AP242）**、**DXF（2D 自動俯視 / 3D 等角視角，支援 LINE / CIRCLE / ARC / LWPOLYLINE / POLYLINE / SPLINE / ELLIPSE / 3DFACE）** 與 **OBJ**，內建原生 OpenGL 檢視器，支援左鍵旋轉、右鍵平移、滾輪縮放、雙擊重置視角、`W` 切換實體／邊線／線框，並顯示外框尺寸與幾何數
-- **AutoCAD / Inventor / SolidWorks CAD 檔**：支援 **DWG（R13–AutoCAD 2026 版本辨識與內嵌 PNG/BMP/WMF 縮圖）**、**IPT / IAM / IDW / IPN** 與 **SLDPRT / SLDASM / SLDDRW**（OLE 內嵌縮圖與 **iProperties 工程屬性**：料號、材質、描述、專案、設計者、版本等），免安裝 CAD 軟體也能預覽；若本機已安裝 CAD 軟體則自動優先取用更高畫質的系統預覽
+- **AutoCAD / Inventor / SolidWorks CAD 檔**：
+  - **Inventor `.ipt` / `.iam` 互動 3D 實體預覽**：開啟時先秒開內嵌縮圖與 **iProperties 工程屬性**，並於背景非同步透過本機 Autodesk Inventor（`ApprenticeServer` 或開啟中的 `Inventor.Application`，支援 Inventor 2026+）載入真實 3D 實體網格，自動升級為可 360° 旋轉、縮放、平移、切換線框的 OpenGL 檢視器（組件支援多零件分色顯示，單位換算為 `mm`）；未安裝 Inventor 的電腦會維持顯示內嵌縮圖與屬性
+  - **DWG / IDW / IPN / SLDPRT / SLDASM / SLDDRW**：支援 **DWG（R13–AutoCAD 2026 版本辨識與內嵌 PNG/BMP/WMF 縮圖）** 與 OLE 內嵌縮圖／屬性，免安裝 CAD 軟體也能預覽；若本機已安裝 CAD 軟體則自動優先取用更高畫質的系統預覽
 - **影片內嵌播放**：支援 **MP4 / M4V / MOV / MKV / WMV / AVI / WebM**，透過 Windows 原生 Media Foundation 直接於預覽視窗內硬體加速播放，支援點擊畫面暫停/播放與靜音切換
 - **ZIP 壓縮檔內容預覽**：支援 **ZIP / CBZ / JAR / NUPKG**（含 ZIP64），直接讀取中央目錄秒開檢視內部檔案清單、解壓大小與壓縮率
 - **圖片**：PNG、JPG、JPEG、GIF、BMP、TIFF、ICO、WebP、HEIC、AVIF 等（透過 Windows WIC 解碼與 GDI+ 高畫質縮放，透明圖附暗色棋盤格背景，狀態列顯示像素尺寸）
@@ -80,6 +82,7 @@
 │   ├── cad_parser.cpp/h # STL / OBJ / STEP / DXF 2D & 3D 幾何解析器
 │   ├── cad_viewer.cpp/h # 原生 OpenGL 互動式 2D / 3D CAD 預覽視窗
 │   ├── cad_ole.cpp/h   # DWG / Inventor (IPT/IAM) / SolidWorks 內嵌縮圖與屬性解析器
+│   ├── inventor_loader.cpp/h # 非同步 COM (IDispatch) Inventor Apprentice/App 3D 實體載入器
 │   ├── zip_preview.cpp/h # ZIP / ZIP64 中央目錄秒速內容清單解析器
 │   ├── video_player.cpp/h # Windows Media Foundation 內嵌影片播放器
 │   ├── tray.cpp/h      # 系統匣圖示、右鍵選單與說明視窗
